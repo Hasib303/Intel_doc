@@ -22,7 +22,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | Concern | Choice |
 | --- | --- |
 | Frontend | React 18 and Vite |
-| Backend | Python 3.12 in Docker, FastAPI, and Uvicorn |
+| Backend | Python 3.12, FastAPI, and Uvicorn |
 | Data access | SQLAlchemy 2.0 with psycopg2 and PostgreSQL 16 with pgvector |
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
@@ -105,7 +105,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ```text
 .
-├── docker-compose.yml                # Local API and database
+├── docker-compose.yml                # Local PostgreSQL with pgvector
 ├── backend/
 │   ├── Dockerfile                    # Python, Tesseract, and Uvicorn
 │   ├── app/
@@ -136,29 +136,24 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ## Getting started
 
-Install Docker with Compose and Node.js with npm. The [Compose file](docker-compose.yml) runs PostgreSQL and the API. Vite runs the frontend separately.
+Install Docker with Compose for PostgreSQL, Python 3.12 and Tesseract for the backend, and Node.js with npm for the frontend. Run FastAPI and Vite in separate local terminals.
 
-**Fresh database startup is currently blocked by a `REGCONFIG` error.** See [Known issues](#known-issues) for the affected index.
+### Start PostgreSQL
 
-1. Start the API and database from the repository root.
+Start PostgreSQL with pgvector from the repository root. The [Compose file](docker-compose.yml) publishes port `5432` and stores database files in the `pgdata` volume.
 
-   ```bash
-   docker compose up --build
-   ```
+```bash
+docker compose up -d db
+docker compose exec -T db pg_isready -U postgres -d docintel
+```
 
-2. In a second terminal, start the frontend from the repository root.
+If you already have a PostgreSQL database with pgvector, set `DATABASE_URL` to its connection URL and skip the Compose commands.
 
-   ```bash
-   cd frontend
-   npm ci
-   npm run dev
-   ```
+### Run the backend locally
 
-3. Open the [web app](http://localhost:5173) to upload a document. Open [Swagger UI](http://localhost:8000/docs) to call the API directly.
+**Known startup issue.** FastAPI can exit with a `REGCONFIG` error when it creates the schema on a fresh database. See [Known issues](#known-issues).
 
-### Run the backend outside Docker
-
-Install Python 3.12 and Tesseract, and start PostgreSQL with pgvector. From the repository root, run the backend in a virtual environment.
+Once PostgreSQL accepts connections, run these commands from the repository root. The backend defaults to `localhost:5432` with the Compose credentials.
 
 ```bash
 cd backend
@@ -168,16 +163,30 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
 
+Open [Swagger UI](http://localhost:8000/docs) once Uvicorn starts. With this working directory, the backend saves original files in `backend/uploads/`.
+
+### Run the frontend locally
+
+In another terminal, run these commands from the repository root.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the [web app](http://localhost:5173).
+
 ## Configuration
 
 The backend reads environment variables through [`backend/app/core/config.py`](backend/app/core/config.py). The frontend reads its API URL in [`frontend/src/api.js`](frontend/src/api.js).
 
 | Variable | Default or behavior |
 | --- | --- |
-| `DATABASE_URL` | Local connections use PostgreSQL on `localhost:5432` with the `docintel` database. Compose sets the host to `db`. |
-| `UPLOAD_DIR` | `./uploads`, relative to the backend's working directory. Compose mounts a volume at `/app/uploads`. |
+| `DATABASE_URL` | Defaults to `postgresql+psycopg2://postgres:postgres@localhost:5432/docintel`. |
+| `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
 | `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
-| `LLM_MODEL` | Sets the Anthropic model for a backend run directly. The provided Compose file passes the API key and uses the backend's default model. |
+| `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` in the base URL. |
 
