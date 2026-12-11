@@ -70,12 +70,16 @@ class DocumentRepository:
         return list(self.db.scalars(stmt))
 
     def keyword_search(self, q: str, limit: int) -> list[Document]:
-        like = f"%{q}%"
         ts = document_search_vector.op("@@")(func.plainto_tsquery("english", q))
         stmt = (
             DOCUMENT_SUMMARIES.outerjoin(ExtractedResult)
-            .where(or_(ts, Document.filename.ilike(like), ExtractedResult.invoice_number.ilike(like),
-                       ExtractedResult.supplier_name.ilike(like), ExtractedResult.customer_name.ilike(like)))
+            .where(or_(
+                ts,
+                Document.filename.icontains(q, autoescape=True),
+                ExtractedResult.invoice_number.icontains(q, autoescape=True),
+                ExtractedResult.supplier_name.icontains(q, autoescape=True),
+                ExtractedResult.customer_name.icontains(q, autoescape=True),
+            ))
             .limit(limit)
         )
         return list(self.db.scalars(stmt))
