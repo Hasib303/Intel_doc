@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
+import fitz
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text, update
@@ -155,3 +156,29 @@ def test_failed_correction_rolls_back_result_and_status(client):
         client.patch(f"{path}/result", json={"invoice_number": "INV-101"})
 
     assert client.get(path).json() == original
+
+
+def test_failed_document_can_be_reprocessed(client):
+    response = client.post(DOCUMENTS, files={"files": ("broken.pdf", b"not a PDF", "application/pdf")})
+    assert response.status_code == 202
+    path = f"{DOCUMENTS}/{response.json()[0]['id']}"
+    failed = client.get(path).json()
+    assert failed["status"] == "failed"
+    assert failed["error"]
+
+    stored_file, = Path(settings.upload_dir).glob("*.pdf")
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((72, 72), "Invoice number: RETRY-123\nReplacement document for a successful retry.")
+        pdf.save(stored_file)
+
+    retry = client.post(f"{path}/reprocess")
+    assert retry.status_code == 202
+    assert retry.json()["status"] == "queued"
+    assert retry.json()["error"] is None
+    updated = client.get(path).json()
+    assert updated["status"] == "needs_review"
+    assert updated["result"]["invoice_number"] == "RETRY-123"
+    assert [event["stage"] for event in updated["events"]] == [
+        "ingest", "failed", "reprocess", "ingest", "extract", "done",
+    ]
