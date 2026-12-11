@@ -19,5 +19,8 @@ __pycache__/
 /backend/uploads/
 /uploads/
 
+# Local Redis data
+/.redis/
+
 # macOS
 .DS_Store

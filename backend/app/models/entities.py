@@ -30,6 +30,13 @@ class Document(Base):
     events: Mapped[list["ProcessingEvent"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="ProcessingEvent.created_at")
 
 
+class KnowledgeIndex(Base):
+    __tablename__ = "knowledge_index"
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[str | None] = mapped_column(String(36))
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ExtractedResult(Base):
     __tablename__ = "extracted_results"
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)

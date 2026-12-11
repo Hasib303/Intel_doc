@@ -80,9 +80,17 @@ export default function App() {
   };
   const onSearch = async (e) => {
     e.preventDefault();
-    if (!q.trim()) { setSearching(false); return api.list().then(setDocs); }
-    setSearching(true);
-    setDocs(await api.search(q));
+    setErr("");
+    if (!q.trim()) {
+      setSearching(false);
+      return;
+    }
+    try {
+      setDocs(await api.search(q.trim()));
+      setSearching(true);
+    } catch (error) {
+      setErr(error.message);
+    }
   };
 
   return (
@@ -91,7 +99,7 @@ export default function App() {
         <h2>Document Intelligence</h2>
         <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv" onChange={onUpload} />
         <form onSubmit={onSearch}>
-          <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input placeholder="Search…" maxLength={2048} value={q} onChange={(e) => setQ(e.target.value)} />
           <button type="submit">Search</button>
         </form>
         {err && <p className="error">{err}</p>}
