@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
+import { Comparison } from "./Comparison.jsx";
 
 const FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency"];
 const LINE_FIELDS = {
@@ -140,6 +141,8 @@ export default function App() {
   const [listError, setListError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [comparisonDocs, setComparisonDocs] = useState([]);
 
   const refresh = () => setView((current) => ({ ...current }));
   useEffect(() => {
@@ -190,6 +193,10 @@ export default function App() {
     setView({ query: q.trim() });
   };
 
+  const removeFromComparison = (id) => {
+    setComparisonDocs((current) => current.filter((doc) => doc.id !== id));
+  };
+
   return (
     <div className="layout">
       <aside>
@@ -202,15 +209,46 @@ export default function App() {
         </form>
         {uploadError && <p className="error" role="alert">{uploadError}</p>}
         {listError && <p className="error" role="alert">{listError}</p>}
+        <button type="button" aria-pressed={compareMode} onClick={() => setCompareMode(!compareMode)}>
+          {compareMode ? "Back to document review" : "Compare documents"}
+        </button>
         <ul className="list">
-          {docs.map((d) => (
-            <li key={d.id} onClick={() => setSelected(d.id)} className={selected === d.id ? "active" : ""}>
-              <span>{d.filename}</span><span className={`badge ${d.status}`}>{d.status}</span>
-            </li>
-          ))}
+          {docs.map((d) => {
+            if (compareMode) {
+              const checked = comparisonDocs.some((doc) => doc.id === d.id);
+              const ready = d.status === "completed" || d.status === "needs_review";
+              return (
+                <li key={d.id} className={`comparison-option${checked ? " active" : ""}`}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={!checked && !ready}
+                      onChange={() => checked
+                        ? removeFromComparison(d.id)
+                        : setComparisonDocs((current) => [...current, { id: d.id, filename: d.filename }])}
+                    />
+                    <span>{d.filename}</span>
+                  </label>
+                  <span className={`badge ${d.status}`}>{d.status}</span>
+                </li>
+              );
+            }
+            return (
+              <li key={d.id} onClick={() => setSelected(d.id)} className={selected === d.id ? "active" : ""}>
+                <span>{d.filename}</span><span className={`badge ${d.status}`}>{d.status}</span>
+              </li>
+            );
+          })}
         </ul>
       </aside>
-      <main>{selected ? <Detail key={selected} id={selected} onChanged={refresh} /> : <p>Upload or select a document.</p>}</main>
+      <main>
+        {compareMode
+          ? <Comparison documents={comparisonDocs} onRemove={removeFromComparison} />
+          : selected
+            ? <Detail key={selected} id={selected} onChanged={refresh} />
+            : <p>Upload or select a document.</p>}
+      </main>
     </div>
   );
 }

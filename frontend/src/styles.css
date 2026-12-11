@@ -11,3 +11,22 @@ input, button { padding: 6px 8px; margin: 4px 0; }
 .error { color: #b00020; } .issues li.warning { color: #8a6d00; } .issues li.error { color: #b00020; }
 table { border-collapse: collapse; width: 100%; margin: 12px 0; } td, th { border: 1px solid #ddd; padding: 4px 8px; text-align: left; }
 pre { max-height: 300px; overflow: auto; background: #f4f4f4; padding: 8px; }
+main { min-width: 0; }
+.list .comparison-option { align-items: center; gap: 8px; cursor: default; }
+.comparison-option label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; cursor: pointer; }
+.comparison-option .badge { flex-shrink: 0; }
+.comparison-selection { list-style: none; padding: 0; }
+.comparison-selection li { display: flex; align-items: center; gap: 12px; margin: 4px 0; overflow-wrap: anywhere; }
+.comparison-selection button { margin: 0; }
+.comparison-action:not(:disabled) { color: white; background: #214fb4; border: 1px solid #214fb4; border-radius: 4px; }
+.comparison-record { border: 1px solid #ddd; border-radius: 6px; padding: 12px; margin: 12px 0; }
+.comparison-record h4 { margin: 0; overflow-wrap: anywhere; }
+.comparison-record small { display: block; font-weight: normal; }
+.comparison-table { overflow-x: auto; }
+.comparison-table th, .comparison-table td { min-width: 110px; overflow-wrap: anywhere; }
+.comparison-difference, .badge.compare-missing, .badge.compare-different { background: #ffe4a8; }
+.badge.compare-match { background: #c6f0d1; }
+@media (max-width: 700px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  aside { border-bottom: 1px solid #ddd; border-right: 0; }
+}
