@@ -1,0 +1,1408 @@
+{
+  "documents": {
+    "evaluation/digital-invoice.pdf": {
+      "purpose": "Clean native PDF and duplicate test anchor.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4101",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Larkspur Office Supply",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/scan-invoice.pdf": {
+      "purpose": "Image-only PDF that requires OCR.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4102",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Birch Calibration",
+          "customer_name": "Tern Workshop",
+          "subtotal": 123.6,
+          "tax": 12.36,
+          "total": 135.96,
+          "currency": "EUR",
+          "line_items": [
+            {
+              "description": "Bench calibration",
+              "quantity": 3,
+              "unit_price": 35.2,
+              "amount": 105.6
+            },
+            {
+              "description": "Travel",
+              "quantity": 1,
+              "unit_price": 18,
+              "amount": 18
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/receipt.png": {
+      "purpose": "Receipt image with explicitly printed zero tax.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "REC-4103",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Moss Market",
+          "customer_name": "Tern Workshop",
+          "subtotal": 19.75,
+          "tax": 0,
+          "total": 19.75,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Packing paper",
+              "quantity": 2,
+              "unit_price": 7.75,
+              "amount": 15.5
+            },
+            {
+              "description": "Cotton twine",
+              "quantity": 1,
+              "unit_price": 4.25,
+              "amount": 4.25
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/low-quality-invoice.jpg": {
+      "purpose": "Skewed, low-resolution JPEG with reduced contrast and compression.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4104",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Fable Equipment",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "GBP",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/missing-customer.pdf": {
+      "purpose": "Customer field is absent.",
+      "expected_status": "needs_review",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4105",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Morrow Fixtures",
+          "customer_name": null,
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": [
+        "missing_field"
+      ]
+    },
+    "evaluation/incorrect-amounts.pdf": {
+      "purpose": "Printed line amount, subtotal and total do not reconcile.",
+      "expected_status": "needs_review",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4106",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Cedar Gauge Supply",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 105,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 46.75
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": [
+        "line_item_mismatch",
+        "subtotal_mismatch",
+        "total_mismatch"
+      ]
+    },
+    "evaluation/negative-tax.pdf": {
+      "purpose": "Negative tax on a standard invoice.",
+      "expected_status": "needs_review",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4107",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Bramble Supply",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": -8.9,
+          "total": 80.1,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": [
+        "negative_value"
+      ]
+    },
+    "evaluation/invoice-export.csv": {
+      "purpose": "UTF-8 CSV with comma-quoted supplier and description.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "row": 2
+          },
+          "invoice_number": "INV-4108",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Alder, Fern & Co.",
+          "customer_name": "Tern Workshop",
+          "subtotal": 25.2,
+          "tax": 2.52,
+          "total": 27.72,
+          "currency": "CAD",
+          "line_items": [
+            {
+              "description": "Binder, recycled",
+              "quantity": 6,
+              "unit_price": 4.2,
+              "amount": 25.2
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/legacy-invoice.xls": {
+      "purpose": "Legacy BIFF8 workbook with one invoice summary row.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 2
+          },
+          "invoice_number": "INV-4109",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Finch Parts",
+          "customer_name": "Tern Workshop",
+          "subtotal": 180.5,
+          "tax": 18.05,
+          "total": 198.55,
+          "currency": "AUD",
+          "line_items": []
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/invoice-workbook.xlsx": {
+      "purpose": "Modern workbook with invoice and line items on separate tabs.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 2,
+      "invoices": [
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 2,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              2,
+              3
+            ]
+          },
+          "invoice_number": "INV-4110",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Mica Office Works",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "evaluation/truncated.pdf": {
+      "purpose": "Truncated PDF with a PDF header and no complete page.",
+      "expected_status": "failed",
+      "page_or_sheet_count": null,
+      "invoices": [],
+      "expected_issue_codes": []
+    },
+    "evaluation/blank.png": {
+      "purpose": "Readable PNG container with no text.",
+      "expected_status": "failed",
+      "page_or_sheet_count": 1,
+      "invoices": [],
+      "expected_issue_codes": []
+    },
+    "failures/corrupt-workbook.xlsx": {
+      "purpose": "Broken spreadsheet container.",
+      "expected_status": "failed",
+      "page_or_sheet_count": null,
+      "invoices": [],
+      "expected_issue_codes": []
+    },
+    "failures/empty.csv": {
+      "purpose": "Zero-byte file rejected at upload.",
+      "expected_status": "rejected",
+      "page_or_sheet_count": null,
+      "invoices": [],
+      "expected_issue_codes": []
+    },
+    "failures/unsupported.txt": {
+      "purpose": "Unsupported extension rejected at upload.",
+      "expected_status": "rejected",
+      "page_or_sheet_count": null,
+      "invoices": [],
+      "expected_issue_codes": []
+    },
+    "scenarios/two-frame-invoices.tiff": {
+      "purpose": "Two invoices in separate TIFF frames.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 2,
+      "invoices": [
+        {
+          "source": {
+            "frame": 1
+          },
+          "invoice_number": "INV-4121",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Pebble Fabrication",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "frame": 2
+          },
+          "invoice_number": "INV-4122",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Flint Fasteners",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "scenarios/mixed-packet.pdf": {
+      "purpose": "Native page, blank separator, then a scanned invoice.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 3,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4123",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Hollow Tree Materials",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 3
+          },
+          "invoice_number": "INV-4124",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Heron Electrical",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "scenarios/duplicate-invoice.pdf": {
+      "purpose": "Upload after digital-invoice.pdf to trigger a duplicate despite different file bytes.",
+      "expected_status": "needs_review",
+      "page_or_sheet_count": 1,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "INV-4101",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Larkspur Office Supply",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": [
+        "duplicate_invoice"
+      ]
+    },
+    "reconciliation/submitted-invoices.pdf": {
+      "purpose": "Five invoices to reconcile against either register.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 5,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "RCN-8201",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 2
+          },
+          "invoice_number": "RCN-8202",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 3
+          },
+          "invoice_number": "RCN-8203",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 4
+          },
+          "invoice_number": "RCN-8204",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 5
+          },
+          "invoice_number": "RCN-8205",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    },
+    "reconciliation/register-copy.pdf": {
+      "purpose": "PDF register with repeated RCN-8204.",
+      "expected_status": "needs_review",
+      "page_or_sheet_count": 6,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "RCN-8201",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 2
+          },
+          "invoice_number": "RCN-8202",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 10,
+          "total": 99.0,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 3
+          },
+          "invoice_number": "RCN-8203",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "EUR",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 4
+          },
+          "invoice_number": "RCN-8204",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 5
+          },
+          "invoice_number": "RCN-8204",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 9.5,
+          "total": 98.5,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 6
+          },
+          "invoice_number": "RCN-8206",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": [
+        "duplicate_invoice"
+      ]
+    },
+    "reconciliation/register.xlsx": {
+      "purpose": "Workbook register with repeated RCN-8204.",
+      "expected_status": "needs_review",
+      "page_or_sheet_count": 2,
+      "invoices": [
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 2,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              2,
+              3
+            ]
+          },
+          "invoice_number": "RCN-8201",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 3,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              4,
+              5
+            ]
+          },
+          "invoice_number": "RCN-8202",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 10,
+          "total": 99.0,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 4,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              6,
+              7
+            ]
+          },
+          "invoice_number": "RCN-8203",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "EUR",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 5,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              8,
+              9
+            ]
+          },
+          "invoice_number": "RCN-8204",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 6,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              10,
+              11
+            ]
+          },
+          "invoice_number": "RCN-8204",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 9.5,
+          "total": 98.5,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        },
+        {
+          "source": {
+            "sheet": "Invoices",
+            "row": 7,
+            "line_items_sheet": "Line Items",
+            "line_item_rows": [
+              12,
+              13
+            ]
+          },
+          "invoice_number": "RCN-8206",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Aster Industrial",
+          "customer_name": "Tern Workshop",
+          "subtotal": 89.0,
+          "tax": 8.9,
+          "total": 97.9,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Archival folders",
+              "quantity": 4,
+              "unit_price": 12.5,
+              "amount": 50.0
+            },
+            {
+              "description": "Label rolls",
+              "quantity": 2,
+              "unit_price": 19.5,
+              "amount": 39.0
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": [
+        "duplicate_invoice"
+      ]
+    },
+    "performance/receiving-archive-1000-pages.pdf": {
+      "purpose": "1,000 digital pages with five invoices spread across the archive.",
+      "expected_status": "completed",
+      "page_or_sheet_count": 1000,
+      "invoices": [
+        {
+          "source": {
+            "page": 1
+          },
+          "invoice_number": "ARC-0001",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Ibis Warehouse",
+          "customer_name": "Tern Workshop",
+          "subtotal": 14.5,
+          "tax": 0,
+          "total": 14.5,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Transit sleeves",
+              "quantity": 2,
+              "unit_price": 7.25,
+              "amount": 14.5
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 250
+          },
+          "invoice_number": "ARC-0250",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Ibis Warehouse",
+          "customer_name": "Tern Workshop",
+          "subtotal": 79.75,
+          "tax": 0,
+          "total": 79.75,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Transit sleeves",
+              "quantity": 11,
+              "unit_price": 7.25,
+              "amount": 79.75
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 500
+          },
+          "invoice_number": "ARC-0500",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Ibis Warehouse",
+          "customer_name": "Tern Workshop",
+          "subtotal": 65.25,
+          "tax": 0,
+          "total": 65.25,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Transit sleeves",
+              "quantity": 9,
+              "unit_price": 7.25,
+              "amount": 65.25
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 750
+          },
+          "invoice_number": "ARC-0750",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Ibis Warehouse",
+          "customer_name": "Tern Workshop",
+          "subtotal": 50.75,
+          "tax": 0,
+          "total": 50.75,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Transit sleeves",
+              "quantity": 7,
+              "unit_price": 7.25,
+              "amount": 50.75
+            }
+          ]
+        },
+        {
+          "source": {
+            "page": 1000
+          },
+          "invoice_number": "ARC-1000",
+          "invoice_date": "2026-04-09",
+          "supplier_name": "Ibis Warehouse",
+          "customer_name": "Tern Workshop",
+          "subtotal": 36.25,
+          "tax": 0,
+          "total": 36.25,
+          "currency": "USD",
+          "line_items": [
+            {
+              "description": "Transit sleeves",
+              "quantity": 5,
+              "unit_price": 7.25,
+              "amount": 36.25
+            }
+          ]
+        }
+      ],
+      "expected_issue_codes": []
+    }
+  },
+  "reconciliation": [
+    {
+      "left": "reconciliation/submitted-invoices.pdf",
+      "right": "reconciliation/register-copy.pdf",
+      "expected_outcomes": [
+        {
+          "invoice_number": "RCN-8201",
+          "outcome": "match",
+          "left_source": {
+            "page": 1
+          },
+          "right_sources": [
+            {
+              "page": 1
+            }
+          ]
+        },
+        {
+          "invoice_number": "RCN-8202",
+          "outcome": "amount_discrepancy",
+          "left_source": {
+            "page": 2
+          },
+          "right_sources": [
+            {
+              "page": 2
+            }
+          ],
+          "differences": {
+            "tax": {
+              "left": 8.9,
+              "right": 10
+            },
+            "total": {
+              "left": 97.9,
+              "right": 99
+            }
+          }
+        },
+        {
+          "invoice_number": "RCN-8203",
+          "outcome": "currency_discrepancy",
+          "left_source": {
+            "page": 3
+          },
+          "right_sources": [
+            {
+              "page": 3
+            }
+          ],
+          "differences": {
+            "currency": {
+              "left": "USD",
+              "right": "EUR"
+            }
+          }
+        },
+        {
+          "invoice_number": "RCN-8204",
+          "outcome": "ambiguous",
+          "left_source": {
+            "page": 4
+          },
+          "right_sources": [
+            {
+              "page": 4
+            },
+            {
+              "page": 5
+            }
+          ]
+        },
+        {
+          "invoice_number": "RCN-8205",
+          "outcome": "unmatched_left",
+          "left_source": {
+            "page": 5
+          },
+          "right_sources": []
+        },
+        {
+          "invoice_number": "RCN-8206",
+          "outcome": "unmatched_right",
+          "left_source": null,
+          "right_sources": [
+            {
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "left": "reconciliation/submitted-invoices.pdf",
+      "right": "reconciliation/register.xlsx",
+      "expected_outcomes": [
+        {
+          "invoice_number": "RCN-8201",
+          "outcome": "match",
+          "left_source": {
+            "page": 1
+          },
+          "right_sources": [
+            {
+              "sheet": "Invoices",
+              "row": 2,
+              "line_items_sheet": "Line Items",
+              "line_item_rows": [
+                2,
+                3
+              ]
+            }
+          ]
+        },
+        {
+          "invoice_number": "RCN-8202",
+          "outcome": "amount_discrepancy",
+          "left_source": {
+            "page": 2
+          },
+          "right_sources": [
+            {
+              "sheet": "Invoices",
+              "row": 3,
+              "line_items_sheet": "Line Items",
+              "line_item_rows": [
+                4,
+                5
+              ]
+            }
+          ],
+          "differences": {
+            "tax": {
+              "left": 8.9,
+              "right": 10
+            },
+            "total": {
+              "left": 97.9,
+              "right": 99
+            }
+          }
+        },
+        {
+          "invoice_number": "RCN-8203",
+          "outcome": "currency_discrepancy",
+          "left_source": {
+            "page": 3
+          },
+          "right_sources": [
+            {
+              "sheet": "Invoices",
+              "row": 4,
+              "line_items_sheet": "Line Items",
+              "line_item_rows": [
+                6,
+                7
+              ]
+            }
+          ],
+          "differences": {
+            "currency": {
+              "left": "USD",
+              "right": "EUR"
+            }
+          }
+        },
+        {
+          "invoice_number": "RCN-8204",
+          "outcome": "ambiguous",
+          "left_source": {
+            "page": 4
+          },
+          "right_sources": [
+            {
+              "sheet": "Invoices",
+              "row": 5,
+              "line_items_sheet": "Line Items",
+              "line_item_rows": [
+                8,
+                9
+              ]
+            },
+            {
+              "sheet": "Invoices",
+              "row": 6,
+              "line_items_sheet": "Line Items",
+              "line_item_rows": [
+                10,
+                11
+              ]
+            }
+          ]
+        },
+        {
+          "invoice_number": "RCN-8205",
+          "outcome": "unmatched_left",
+          "left_source": {
+            "page": 5
+          },
+          "right_sources": []
+        },
+        {
+          "invoice_number": "RCN-8206",
+          "outcome": "unmatched_right",
+          "left_source": null,
+          "right_sources": [
+            {
+              "sheet": "Invoices",
+              "row": 7,
+              "line_items_sheet": "Line Items",
+              "line_item_rows": [
+                12,
+                13
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "upload_order": [
+    [
+      "evaluation/digital-invoice.pdf",
+      "scenarios/duplicate-invoice.pdf"
+    ]
+  ]
+}
