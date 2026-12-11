@@ -1,10 +1,14 @@
 from __future__ import annotations
 """Data-access layer: every SQL query lives here."""
-from sqlalchemy import case, func, or_, select
+from contextlib import contextmanager
+
+from sqlalchemy import case, delete, func, or_, select, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, defer, lazyload
 
-from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue, document_search_vector
+from app.models.entities import Document, ExtractedResult, KnowledgeIndex, ProcessingEvent, ValidationIssue, document_search_vector
 
+ACTIVE_STATUSES = ("queued", "processing")
 RESULT_FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency", "line_items", "uncertain_fields"]
 NEWEST_FIRST = (Document.created_at.desc(), Document.id.desc())
 DOCUMENT_SUMMARIES = (
@@ -12,6 +16,22 @@ DOCUMENT_SUMMARIES = (
     .options(defer(Document.extracted_text), lazyload(Document.issues), lazyload(Document.events))
     .order_by(*NEWEST_FIRST)
 )
+
+
+@contextmanager
+def processing_lock(engine: Engine, doc_id: str):
+    key = {"key": f"docintel:document:{doc_id}"}
+    with engine.connect() as connection:
+        locked = connection.scalar(text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), key)
+        connection.commit()
+        if not locked:
+            yield None
+            return
+        try:
+            yield connection
+        finally:
+            if not connection.invalidated:
+                connection.execute(text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))"), key)
 
 
 class DocumentRepository:
@@ -34,6 +54,15 @@ class DocumentRepository:
         stmt = DOCUMENT_SUMMARIES.limit(limit).offset(offset)
         if status:
             stmt = stmt.where(Document.status == status)
+        return list(self.db.scalars(stmt))
+
+    def pending_processing_ids(self, limit: int) -> list[str]:
+        stmt = (
+            select(Document.id)
+            .where(Document.status.in_(ACTIVE_STATUSES))
+            .order_by(Document.created_at, Document.id)
+            .limit(limit)
+        )
         return list(self.db.scalars(stmt))
 
     def upsert_result(self, doc: Document, data: dict, corrected: bool = False) -> None:
@@ -60,6 +89,9 @@ class DocumentRepository:
             ExtractedResult.document_id != exclude_id,
         )
         return list(self.db.scalars(stmt))
+
+    def invalidate_knowledge(self, doc_id: str) -> None:
+        self.db.execute(delete(KnowledgeIndex).where(KnowledgeIndex.document_id == doc_id))
 
     def keyword_search(self, q: str, limit: int) -> list[Document]:
         ts = document_search_vector.op("@@")(func.plainto_tsquery("english", q))

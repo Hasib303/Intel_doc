@@ -1,7 +1,9 @@
 import logging
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.processors.errors import ProcessingError
-from app.repositories.document_repository import DocumentRepository
+from app.repositories.document_repository import ACTIVE_STATUSES, DocumentRepository
 from app.services.extraction_service import ExtractionService
 from app.services.ingestion_service import IngestionService
 from app.services.validation_service import ValidationService
@@ -19,11 +21,14 @@ class ProcessingService:
     def process(self, doc_id: str) -> None:
         with self.repo.transaction():
             doc = self.repo.get(doc_id, for_update=True)
-            if doc is None or doc.status != "queued":
+            if doc is None or doc.status not in ACTIVE_STATUSES:
                 return
+            if doc.status == "queued":
+                self.repo.add_event(doc, "ingest", "Extracting text")
+            else:
+                self.repo.add_event(doc, "resume", "Resuming interrupted processing")
             doc.status = "processing"
             doc.error = None
-            self.repo.add_event(doc, "ingest", "Extracting text")
 
         try:
             text, pages = self.ingestion.extract(doc.file_path, doc.file_type)
@@ -40,6 +45,8 @@ class ProcessingService:
                 self.repo.replace_issues(doc, issues)
                 doc.status = "needs_review" if self.validator.needs_review(issues) else "completed"
                 self.repo.add_event(doc, "done", f"Finished: {doc.status} ({len(issues)} issues)")
+        except SQLAlchemyError:
+            raise
         except Exception as exc:
             if isinstance(exc, ProcessingError):
                 message = str(exc)

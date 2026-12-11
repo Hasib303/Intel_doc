@@ -1,0 +1,225 @@
+{
+  "digital-invoice.pdf": {
+    "invoice_number": "INV-4101",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Larkspur Office Supply",
+    "customer_name": "Tern Workshop",
+    "subtotal": 89.0,
+    "tax": 8.9,
+    "total": 97.9,
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Archival folders",
+        "quantity": 4,
+        "unit_price": 12.5,
+        "amount": 50.0
+      },
+      {
+        "description": "Label rolls",
+        "quantity": 2,
+        "unit_price": 19.5,
+        "amount": 39.0
+      }
+    ]
+  },
+  "scan-invoice.pdf": {
+    "invoice_number": "INV-4102",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Birch Calibration",
+    "customer_name": "Tern Workshop",
+    "subtotal": 123.6,
+    "tax": 12.36,
+    "total": 135.96,
+    "currency": "EUR",
+    "line_items": [
+      {
+        "description": "Bench calibration",
+        "quantity": 3,
+        "unit_price": 35.2,
+        "amount": 105.6
+      },
+      {
+        "description": "Travel",
+        "quantity": 1,
+        "unit_price": 18,
+        "amount": 18
+      }
+    ]
+  },
+  "receipt.png": {
+    "invoice_number": "REC-4103",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Moss Market",
+    "customer_name": "Tern Workshop",
+    "subtotal": 19.75,
+    "tax": 0,
+    "total": 19.75,
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Packing paper",
+        "quantity": 2,
+        "unit_price": 7.75,
+        "amount": 15.5
+      },
+      {
+        "description": "Cotton twine",
+        "quantity": 1,
+        "unit_price": 4.25,
+        "amount": 4.25
+      }
+    ]
+  },
+  "low-quality-invoice.jpg": {
+    "invoice_number": "INV-4104",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Fable Equipment",
+    "customer_name": "Tern Workshop",
+    "subtotal": 89.0,
+    "tax": 8.9,
+    "total": 97.9,
+    "currency": "GBP",
+    "line_items": [
+      {
+        "description": "Archival folders",
+        "quantity": 4,
+        "unit_price": 12.5,
+        "amount": 50.0
+      },
+      {
+        "description": "Label rolls",
+        "quantity": 2,
+        "unit_price": 19.5,
+        "amount": 39.0
+      }
+    ]
+  },
+  "missing-customer.pdf": {
+    "invoice_number": "INV-4105",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Morrow Fixtures",
+    "customer_name": null,
+    "subtotal": 89.0,
+    "tax": 8.9,
+    "total": 97.9,
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Archival folders",
+        "quantity": 4,
+        "unit_price": 12.5,
+        "amount": 50.0
+      },
+      {
+        "description": "Label rolls",
+        "quantity": 2,
+        "unit_price": 19.5,
+        "amount": 39.0
+      }
+    ]
+  },
+  "incorrect-amounts.pdf": {
+    "invoice_number": "INV-4106",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Cedar Gauge Supply",
+    "customer_name": "Tern Workshop",
+    "subtotal": 89.0,
+    "tax": 8.9,
+    "total": 105,
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Archival folders",
+        "quantity": 4,
+        "unit_price": 12.5,
+        "amount": 46.75
+      },
+      {
+        "description": "Label rolls",
+        "quantity": 2,
+        "unit_price": 19.5,
+        "amount": 39.0
+      }
+    ]
+  },
+  "negative-tax.pdf": {
+    "invoice_number": "INV-4107",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Bramble Supply",
+    "customer_name": "Tern Workshop",
+    "subtotal": 89.0,
+    "tax": -8.9,
+    "total": 80.1,
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Archival folders",
+        "quantity": 4,
+        "unit_price": 12.5,
+        "amount": 50.0
+      },
+      {
+        "description": "Label rolls",
+        "quantity": 2,
+        "unit_price": 19.5,
+        "amount": 39.0
+      }
+    ]
+  },
+  "invoice-export.csv": {
+    "invoice_number": "INV-4108",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Alder, Fern & Co.",
+    "customer_name": "Tern Workshop",
+    "subtotal": 25.2,
+    "tax": 2.52,
+    "total": 27.72,
+    "currency": "CAD",
+    "line_items": [
+      {
+        "description": "Binder, recycled",
+        "quantity": 6,
+        "unit_price": 4.2,
+        "amount": 25.2
+      }
+    ]
+  },
+  "legacy-invoice.xls": {
+    "invoice_number": "INV-4109",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Finch Parts",
+    "customer_name": "Tern Workshop",
+    "subtotal": 180.5,
+    "tax": 18.05,
+    "total": 198.55,
+    "currency": "AUD",
+    "line_items": []
+  },
+  "invoice-workbook.xlsx": {
+    "invoice_number": "INV-4110",
+    "invoice_date": "2026-04-09",
+    "supplier_name": "Mica Office Works",
+    "customer_name": "Tern Workshop",
+    "subtotal": 89.0,
+    "tax": 8.9,
+    "total": 97.9,
+    "currency": "USD",
+    "line_items": [
+      {
+        "description": "Archival folders",
+        "quantity": 4,
+        "unit_price": 12.5,
+        "amount": 50.0
+      },
+      {
+        "description": "Label rolls",
+        "quantity": 2,
+        "unit_price": 19.5,
+        "amount": 39.0
+      }
+    ]
+  },
+  "truncated.pdf": {},
+  "blank.png": {}
+}

@@ -221,6 +221,7 @@ export default function App() {
           <input
             ref={searchInput}
             type="search"
+            maxLength={2048}
             aria-label="Search documents"
             placeholder="Search documents…"
             value={q}

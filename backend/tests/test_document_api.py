@@ -9,15 +9,26 @@ from sqlalchemy import create_engine, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
+from starlette.concurrency import run_in_threadpool
 
 from app.core import container, database
 from app.core.config import settings
 from app.main import app
 from app.models.entities import ExtractedResult
+from app.workers.document_worker import _process_document
 
 
 DOCUMENTS = "/api/documents"
 CSV = b"Description,Quantity,Unit price,Amount\nHydraulic couplings,2,5,10\n"
+
+
+class InlineJobs:
+    async def process(self, *doc_ids):
+        for doc_id in doc_ids:
+            await run_in_threadpool(_process_document, doc_id)
+
+    async def index(self, *doc_ids):
+        pass
 
 
 @pytest.fixture
@@ -35,6 +46,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(container, "SessionLocal", sessionmaker(bind=engine, autoflush=False, expire_on_commit=False))
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
     monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setitem(app.dependency_overrides, container.get_job_queue, InlineJobs)
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -202,7 +214,10 @@ def test_failed_document_can_be_reprocessed(client):
 
 
 def test_active_document_conflicts_and_unknown_document_returns_404(client, monkeypatch):
-    monkeypatch.setattr("app.handlers.documents.run_processing_job", lambda doc_id: None)
+    async def leave_queued(self, *doc_ids):
+        pass
+
+    monkeypatch.setattr(InlineJobs, "process", leave_queued)
     upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", CSV, "text/csv")})
     path = f"{DOCUMENTS}/{upload.json()[0]['id']}"
     assert client.get(path).json()["status"] == "queued"
