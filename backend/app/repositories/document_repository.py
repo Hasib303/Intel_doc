@@ -1,6 +1,6 @@
 from __future__ import annotations
 """Data-access layer: every SQL query lives here."""
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue, document_search_vector
@@ -74,23 +74,3 @@ class DocumentRepository:
             .limit(limit)
         )
         return list(self.db.scalars(stmt))
-
-    def semantic_search(self, vector: list[float], limit: int) -> list[Document]:
-        stmt = (select(Document).where(Document.embedding.is_not(None))
-                .order_by(Document.embedding.cosine_distance(vector)).limit(limit))
-        return list(self.db.scalars(stmt))
-
-    def missing_embeddings(self, limit: int) -> list[tuple[str, str]]:
-        stmt = select(Document.id, Document.extracted_text).where(
-            Document.embedding.is_(None), Document.extracted_text != ""
-        ).order_by(Document.id).limit(limit)
-        return list(self.db.execute(stmt).tuples())
-
-    def backfill_embedding(self, document_id: str, extracted_text: str, vector: list[float]) -> None:
-        self.db.execute(
-            update(Document).where(
-                Document.id == document_id,
-                Document.extracted_text == extracted_text,
-                Document.embedding.is_(None),
-            ).values(embedding=vector, updated_at=Document.updated_at)
-        )

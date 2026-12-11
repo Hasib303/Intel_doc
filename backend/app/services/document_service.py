@@ -5,7 +5,6 @@ import uuid
 
 from app.core.config import settings
 from app.repositories.document_repository import DocumentRepository
-from app.services.embedding_service import EmbeddingService
 from app.services.validation_service import ValidationService
 
 RESULT_KEYS = ("invoice_number", "invoice_date", "supplier_name", "customer_name",
@@ -19,8 +18,8 @@ class DocumentError(Exception):
 
 
 class DocumentService:
-    def __init__(self, repo: DocumentRepository, embedder: EmbeddingService, validator: ValidationService):
-        self.repo, self.embedder, self.validator = repo, embedder, validator
+    def __init__(self, repo: DocumentRepository, validator: ValidationService):
+        self.repo, self.validator = repo, validator
 
     def register_upload(self, filename: str, content: bytes):
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -66,9 +65,7 @@ class DocumentService:
         self.repo.add_event(doc_id, "reprocess", "Reprocessing requested")
         return doc
 
-    def search(self, q: str, mode: str, limit: int):
-        if mode == "semantic":
-            return self.repo.semantic_search(self.embedder.embed_query(q), limit)
+    def search(self, q: str, limit: int):
         return self.repo.keyword_search(q, limit)
 
     @staticmethod

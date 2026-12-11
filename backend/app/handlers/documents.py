@@ -32,9 +32,9 @@ def list_documents(status: str | None = None, limit: int = Query(50, le=200), of
 
 
 @router.get("/search", response_model=list[DocumentSummary])
-def search(q: str = Query(min_length=1), mode: str = Query("keyword", pattern="^(keyword|semantic)$"),
-           limit: int = Query(20, le=100), svc: DocumentService = Depends(get_document_service)):
-    return svc.search(q, mode, limit)
+def search(q: str = Query(min_length=1), limit: int = Query(20, le=100),
+           svc: DocumentService = Depends(get_document_service)):
+    return svc.search(q, limit)
 
 
 @router.get("/{doc_id}", response_model=DocumentDetail)

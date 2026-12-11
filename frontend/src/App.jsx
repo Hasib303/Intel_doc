@@ -61,7 +61,6 @@ export default function App() {
   const [docs, setDocs] = useState([]);
   const [selected, setSelected] = useState(null);
   const [q, setQ] = useState("");
-  const [mode, setMode] = useState("keyword");
   const [searching, setSearching] = useState(false);
   const [err, setErr] = useState("");
 
@@ -82,7 +81,7 @@ export default function App() {
     e.preventDefault();
     if (!q.trim()) { setSearching(false); return api.list().then(setDocs); }
     setSearching(true);
-    setDocs(await api.search(q, mode));
+    setDocs(await api.search(q));
   };
 
   return (
@@ -92,7 +91,7 @@ export default function App() {
         <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv" onChange={onUpload} />
         <form onSubmit={onSearch}>
           <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select value={mode} onChange={(e) => setMode(e.target.value)}><option>keyword</option><option>semantic</option></select>
+          <button type="submit">Search</button>
         </form>
         {err && <p className="error">{err}</p>}
         <ul className="list">
