@@ -15,31 +15,12 @@ from app.services.validation_service import ValidationService
 
 
 def get_db() -> Iterator[Session]:
-    db = SessionLocal()
-    try:
+    with SessionLocal() as db:
         yield db
-    finally:
-        db.close()
 
 
-def get_repository(db: Session = Depends(get_db)) -> DocumentRepository:
-    return DocumentRepository(db)
-
-
-def get_embedding_service() -> EmbeddingService:
-    return EmbeddingService()
-
-
-def get_validation_service() -> ValidationService:
-    return ValidationService()
-
-
-def get_document_service(
-    repo: DocumentRepository = Depends(get_repository),
-    embedder: EmbeddingService = Depends(get_embedding_service),
-    validator: ValidationService = Depends(get_validation_service),
-) -> DocumentService:
-    return DocumentService(repo, embedder, validator)
+def get_document_service(db: Session = Depends(get_db)) -> DocumentService:
+    return DocumentService(DocumentRepository(db), EmbeddingService(), ValidationService())
 
 
 def run_processing_job(document_id: str) -> None:
