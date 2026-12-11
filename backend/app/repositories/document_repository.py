@@ -1,9 +1,9 @@
 from __future__ import annotations
 """Data-access layer: every SQL query lives here."""
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, defer, lazyload
 
-from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue, document_search_vector
+from app.models.entities import Document, ExtractedResult, KnowledgeIndex, ProcessingEvent, ValidationIssue, document_search_vector
 
 RESULT_FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency", "line_items", "uncertain_fields"]
 DOCUMENT_SUMMARIES = (
@@ -59,6 +59,9 @@ class DocumentRepository:
             ExtractedResult.document_id != exclude_id,
         )
         return list(self.db.scalars(stmt))
+
+    def invalidate_knowledge(self, doc_id: str) -> None:
+        self.db.execute(delete(KnowledgeIndex).where(KnowledgeIndex.document_id == doc_id))
 
     def keyword_search(self, q: str, limit: int) -> list[Document]:
         ts = document_search_vector.op("@@")(func.plainto_tsquery("english", q))

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +20,15 @@ class Settings(BaseSettings):
     ocr_min_chars_per_page: int = 20
     amount_tolerance: float = 0.01
     cors_origins: list[str] = ["http://localhost:5173"]
+
+    llama_server_url: str = ""
+    qdrant_url: str = ""
+    qdrant_collection: str = "docintel_embeddinggemma_2_q4_k_xl_v1"
+    semantic_score_threshold: float = Field(default=0.6, ge=0, le=1)
+
+    @property
+    def knowledge_enabled(self) -> bool:
+        return bool(self.llama_server_url and self.qdrant_url)
 
 
 settings = Settings()

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
 from pydantic import StringConstraints
 
-from app.core.container import get_document_service, run_processing_job
+from app.core.container import get_document_service, get_search_service, run_processing_job
 from app.schemas.document import DocumentDetail, DocumentSummary, ResultUpdate
 from app.services.document_service import DocumentError, DocumentService
 
@@ -34,9 +34,9 @@ def list_documents(status: Literal["queued", "processing", "completed", "needs_r
 
 
 @router.get("/search", response_model=list[DocumentSummary])
-def search(q: Annotated[str, Query(min_length=1), StringConstraints(strip_whitespace=True)],
+def search(q: Annotated[str, Query(min_length=1, max_length=2048), StringConstraints(strip_whitespace=True)],
            limit: int = Query(20, ge=1, le=100),
-           svc: DocumentService = Depends(get_document_service)):
+           svc: DocumentService = Depends(get_search_service)):
     return svc.search(q, limit)
 
 
