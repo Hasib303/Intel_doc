@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from pydantic import StringConstraints
 from starlette.concurrency import run_in_threadpool
 
-from app.core.container import get_document_service, get_job_queue, get_search_service
+from app.core.container import get_comparison_service, get_document_service, get_job_queue, get_search_service
+from app.schemas.comparison import CompareDocumentsRequest, CompareDocumentsResponse
 from app.schemas.document import DocumentDetail, DocumentSummary, ResultUpdate
+from app.services.comparison_service import ComparisonService
 from app.services.document_service import DocumentError, DocumentService
 from app.workers.queue.queue import JobQueue
 
@@ -52,6 +54,14 @@ def search(q: Annotated[str, Query(min_length=1, max_length=2048), StringConstra
            limit: int = Query(20, ge=1, le=100),
            svc: DocumentService = Depends(get_search_service)):
     return svc.search(q, limit)
+
+
+@router.post("/compare", response_model=CompareDocumentsResponse)
+def compare_documents(body: CompareDocumentsRequest, svc: ComparisonService = Depends(get_comparison_service)):
+    try:
+        return svc.compare(body.document_ids)
+    except DocumentError as e:
+        raise _http(e) from e
 
 
 @router.get("/{doc_id}", response_model=DocumentDetail)

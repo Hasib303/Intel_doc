@@ -30,7 +30,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | Background jobs | ARQ workers with local Redis |
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
-| Invoice extraction | Anthropic when configured, with a regex fallback |
+| Invoice extraction | Gemini when configured, with a regex fallback |
 | Search | PostgreSQL keyword search, llama-server embeddings, and Qdrant vector search |
 
 ## Architecture
@@ -110,8 +110,9 @@ Each job opens its own database session. The workers also look for pending Postg
 │   │   │   ├── document_service.py   # Upload, search, correction, reprocess
 │   │   │   ├── processing_service.py # Background processing workflow
 │   │   │   ├── ingestion_service.py  # Selects the reader by file type
-│   │   │   ├── extraction_service.py # Anthropic prompt and regex fallback
+│   │   │   ├── extraction_service.py # Gemini extraction and regex fallback
 │   │   │   └── validation_service.py # Invoice validation rules
+│   │   ├── llm_models/               # Gemini API client
 │   │   ├── processors/               # PDF, image, and spreadsheet readers
 │   │   ├── repositories/             # PostgreSQL and Qdrant access
 │   │   ├── models/entities.py        # SQLAlchemy tables
@@ -170,7 +171,7 @@ DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/docintel
 REDIS_URL=redis://127.0.0.1:6379/0
 LLAMA_SERVER_URL=http://127.0.0.1:8080
 QDRANT_URL=http://127.0.0.1:6333
-ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
 ```
 
 From `backend/`, install the dependencies and start FastAPI.
@@ -202,7 +203,7 @@ With Node.js installed, run `npm ci` and `npm run dev` from `frontend/` in anoth
 Follow [Getting started](#getting-started). Use this command for the document worker to select the built-in extractor for predictable results. If the document worker is already running, stop it first.
 
 ```bash
-ANTHROPIC_API_KEY="" python -m arq app.workers.document_worker.WorkerSettings
+GEMINI_API_KEY="" python -m arq app.workers.document_worker.WorkerSettings
 ```
 
 Open [DocIntel](http://localhost:5173). Paste this block into a spare terminal to create an invoice with an incorrect total and an unreadable PDF.
@@ -276,8 +277,8 @@ The backend loads settings from `backend/.env` and gives process environment var
 | `DATABASE_URL` | Defaults to `postgresql+psycopg2://postgres:postgres@localhost:5432/docintel`. |
 | `REDIS_URL` | Defaults to `redis://127.0.0.1:6379/0`. Use the same URL for FastAPI and both workers. |
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
-| `ANTHROPIC_API_KEY` | Optional. Export it before starting the document worker to enable Anthropic extraction. An empty key selects the regex fallback. |
-| `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
+| `GEMINI_API_KEY` | Set in the backend environment or `backend/.env` to enable Gemini in the API and document worker. Single-document extraction falls back to regex if the key is missing or Gemini fails. |
+| `GEMINI_MODEL` | Defaults to `gemini-3.8-flash`. Both extraction and comparison use this model. Choose a model that supports structured output. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `LLAMA_SERVER_URL` | Base URL for llama-server. Set both this and `QDRANT_URL` to enable semantic search. |
 | `QDRANT_URL` | Base URL for Qdrant. Use the same URL and collection in the API and the indexer. |
@@ -294,10 +295,34 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `GET /health` | Check whether the API is responding. |
 | `POST /api/documents` | Upload files using the multipart field `files`. A supported, nonempty batch returns HTTP 202 and one summary per document. |
 | `GET /api/documents` | List documents. Supports `status`, `limit` from 1 to 200, and nonnegative `offset`. |
+| `POST /api/documents/compare` | Compare invoice records across processed documents and return structured findings and a Markdown report. |
 | `GET /api/documents/{id}` | Get the status, extracted text, invoice result, validation issues, and events. |
 | `GET /api/documents/search` | Search documents by keyword, with exact filename and invoice number matches first. When enabled, semantic search fills remaining slots. Supply `q` up to 2,048 characters and `limit` from 1 to 100. |
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. Returns HTTP 409 while the document is queued or processing. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
+
+### Compare documents
+
+Send 2 to 100 distinct `document_ids` for documents in `completed` or `needs_review` status.
+
+```json
+{"document_ids": ["7efa2ae2-7646-4729-861c-a57c981599c2", "cc47008b-3899-4190-ad43-d09fb1975bc2"]}
+```
+
+The backend sends the stored page and sheet text to Gemini for multi-invoice extraction. The source text includes all imported rows and excludes corrections stored separately in the single-invoice review result. The backend matches invoice numbers after trimming surrounding whitespace and ignoring case. Gemini writes the Markdown report from the findings.
+
+| Response field | Contents |
+| --- | --- |
+| `documents` | Document IDs and filenames in selection order. |
+| `records`, `notes` | Rows and review notes for the comparison UI. Each row supplies field values by document, source locations, and a display status. |
+| `matches` | Invoice numbers found exactly once in each selected document with matching values. |
+| `differences` | Invoice numbers found in multiple documents with differing fields. Each item lists `differing_fields` and includes the records with the field values. Amounts are decimal strings. |
+| `missing_records` | Invoice numbers absent from one or more selected documents, with `missing_document_ids`. A record can also have differences among the files that contain it. |
+| `ambiguous_records` | Invoice numbers that occur more than once in a document. Each item includes the duplicate records for review. |
+| `unkeyed_records` | Records without a readable invoice number. |
+| `report_markdown` | Reviewer-facing summary of the findings. |
+
+Each invoice record includes its document ID and source location. The endpoint returns `404` for unknown IDs, `409` for documents that cannot yet be compared, and `413` when the serialized document input exceeds 500,000 bytes. Missing Gemini configuration returns `503`. A failed or invalid Gemini response returns `502`, and a timeout returns `504`.
 
 ## Test the running stack
 
