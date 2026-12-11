@@ -1,6 +1,8 @@
 import pandas as pd
 import pytest
+from pydantic import SecretStr
 
+from app.llm_models.gemini import GeminiClient
 from app.processors.errors import ProcessingError
 from app.processors.spreadsheet_processor import extract_spreadsheet
 from app.services.extraction_service import ExtractionService, to_number
@@ -36,13 +38,18 @@ def test_corrupted_pdf_raises(tmp_path):
         IngestionService().extract(str(p), "pdf")
 
 
-def test_heuristic_does_not_invent():
-    d = ExtractionService()._heuristic("hello world")
+@pytest.fixture
+def unconfigured_extractor():
+    return ExtractionService(GeminiClient(SecretStr(""), "unused"))
+
+
+def test_heuristic_does_not_invent(unconfigured_extractor):
+    d = unconfigured_extractor.extract("hello world")
     assert d["invoice_number"] is None and d["total"] is None and "total" in d["uncertain_fields"]
 
 
-def test_heuristic_totals():
-    d = ExtractionService()._heuristic("Invoice No: INV-77\nSubtotal: $100.00\nTax: $10.00\nTotal: $110.00")
+def test_heuristic_totals(unconfigured_extractor):
+    d = unconfigured_extractor.extract("Invoice No: INV-77\nSubtotal: $100.00\nTax: $10.00\nTotal: $110.00")
     assert d["invoice_number"] == "INV-77" and d["subtotal"] == 100 and d["total"] == 110
 
 

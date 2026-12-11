@@ -1,0 +1,2 @@
+Invoice Number,Invoice Date,Supplier,Customer,Subtotal,Tax,Total,Currency,Description,Quantity,Unit Price,Amount
+INV-4108,2026-04-09,"Alder, Fern & Co.",Tern Workshop,25.2,2.52,27.72,CAD,"Binder, recycled",6,4.2,25.2

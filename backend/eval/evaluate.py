@@ -5,8 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+from app.core.container import get_extraction_service
 from app.processors.errors import ProcessingError
-from app.services.extraction_service import ExtractionService
 from app.services.ingestion_service import IngestionService
 
 FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency"]
@@ -15,7 +15,7 @@ FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "s
 def main(folder: str):
     root = Path(folder)
     labels = json.loads((root / "labels.json").read_text())
-    ing, ext = IngestionService(), ExtractionService()
+    ing, ext = IngestionService(), get_extraction_service()
     ok = fail = correct = total_fields = 0
     times = []
     for name, truth in labels.items():

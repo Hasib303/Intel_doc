@@ -11,8 +11,7 @@ class LineItem(BaseModel):
     amount: Decimal | None = None
 
 
-class ResultOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class InvoiceFields(BaseModel):
     invoice_number: str | None = None
     invoice_date: str | None = None
     supplier_name: str | None = None
@@ -23,12 +22,16 @@ class ResultOut(BaseModel):
     currency: str | None = None
     line_items: list[LineItem] = []
     uncertain_fields: list[str] = []
-    manually_corrected: bool = False
 
-    @field_validator("line_items", mode="before")
+    @field_validator("line_items", "uncertain_fields", mode="before")
     @classmethod
-    def normalize_null_line_items(cls, value):
+    def normalize_null_lists(cls, value):
         return [] if value is None else value
+
+
+class ResultOut(InvoiceFields):
+    model_config = ConfigDict(from_attributes=True)
+    manually_corrected: bool = False
 
 
 class ResultUpdate(BaseModel):

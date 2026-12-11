@@ -1,14 +1,13 @@
-import json
+import logging
 import re
 
-from app.core.config import settings
+from pydantic import ValidationError
 
-PROMPT = """You extract invoice data from raw document text.
-Return ONLY a JSON object with keys: invoice_number, invoice_date (YYYY-MM-DD), supplier_name,
-customer_name, subtotal, tax, total (numbers), currency (ISO 4217), line_items
-(list of {description, quantity, unit_price, amount}), uncertain_fields (list of keys you are unsure about).
-Rules: use null for anything not clearly present. NEVER guess or invent values.
-List a field in uncertain_fields if the text is ambiguous, garbled, or conflicting."""
+from app.llm_models.gemini import GeminiClient, GeminiError, GeminiUnavailable
+from app.prompts.invoice_extraction import EXTRACT_INVOICE
+from app.schemas.document import InvoiceFields
+
+log = logging.getLogger(__name__)
 
 _NUM = r"([\d.,]+)"
 
@@ -30,27 +29,18 @@ def to_number(s):
 
 
 class ExtractionService:
+    def __init__(self, gemini: GeminiClient):
+        self.gemini = gemini
+
     def extract(self, text: str) -> dict:
-        if settings.anthropic_api_key:
-            try:
-                return self._llm(text)
-            except Exception:
-                pass  # fall back to heuristics; unknowns are flagged uncertain
+        try:
+            response = self.gemini.generate(EXTRACT_INVOICE, text[:30000], schema=InvoiceFields)
+            return InvoiceFields.model_validate_json(response).model_dump(mode="json")
+        except GeminiUnavailable:
+            pass
+        except (GeminiError, ValidationError):
+            log.warning("Gemini invoice extraction failed. Using regex extraction.")
         return self._heuristic(text)
-
-    def _llm(self, text: str) -> dict:
-        import anthropic
-
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-        msg = client.messages.create(
-            model=settings.llm_model, max_tokens=2000, system=PROMPT,
-            messages=[{"role": "user", "content": text[:30000]}],
-        )
-        raw = re.sub(r"^```(?:json)?|```$", "", msg.content[0].text.strip()).strip()
-        data = json.loads(raw)
-        data["line_items"] = data.get("line_items") or []
-        data["uncertain_fields"] = data.get("uncertain_fields") or []
-        return data
 
     def _heuristic(self, text: str) -> dict:
         def find(pattern):
