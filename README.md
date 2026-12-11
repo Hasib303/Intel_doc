@@ -26,7 +26,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | Data access | SQLAlchemy 2.0 with psycopg2 and PostgreSQL 16 |
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
-| Invoice extraction | Anthropic when configured, with a regex fallback |
+| Invoice extraction | Gemini when configured, with a regex fallback |
 | Search | PostgreSQL full-text search |
 
 ## Architecture
@@ -91,7 +91,7 @@ The final status is `completed` when validation finds no issues, `needs_review` 
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
 
-The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
+The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The container injects Gemini into single-document extraction. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
 
 ### Data model
 
@@ -116,8 +116,9 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 │   │   │   ├── document_service.py   # Upload, search, correction, reprocess
 │   │   │   ├── processing_service.py # Background processing workflow
 │   │   │   ├── ingestion_service.py  # Selects the reader by file type
-│   │   │   ├── extraction_service.py # Anthropic prompt and regex fallback
+│   │   │   ├── extraction_service.py # Gemini extraction and regex fallback
 │   │   │   └── validation_service.py # Invoice validation rules
+│   │   ├── llm_models/               # Gemini API client
 │   │   ├── processors/               # PDF, image, and spreadsheet readers
 │   │   ├── repositories/             # DocumentRepository
 │   │   ├── models/entities.py        # SQLAlchemy tables
@@ -182,8 +183,8 @@ The backend loads settings from `backend/.env` and gives process environment var
 | --- | --- |
 | `DATABASE_URL` | Defaults to `postgresql+psycopg2://postgres:postgres@localhost:5432/docintel`. |
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
-| `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
-| `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
+| `GEMINI_API_KEY` | Set in the backend environment or `backend/.env` to enable Gemini invoice extraction. Extraction falls back to regex if the key is missing or Gemini fails. |
+| `GEMINI_MODEL` | Defaults to `gemini-3.8-flash`. Choose a Gemini model that supports structured output. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` in the base URL. |
 
