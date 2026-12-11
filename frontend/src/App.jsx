@@ -18,6 +18,7 @@ function Detail({ id, onChanged }) {
   }, [doc, load]);
 
   if (!doc) return <p>Loading…</p>;
+  const processing = ["queued", "processing"].includes(doc.status);
   const save = async () => {
     setErr("");
     const body = {};
@@ -50,7 +51,7 @@ function Detail({ id, onChanged }) {
           <tbody>{doc.result.line_items.map((l, k) => <tr key={k}><td>{l.description}</td><td>{l.quantity}</td><td>{l.unit_price}</td><td>{l.amount}</td></tr>)}</tbody></table>
       )}
       {err && <p className="error">{err}</p>}
-      <button onClick={save}>Save corrections</button>
+      <button onClick={save} disabled={processing}>Save corrections</button>
       <details><summary>History</summary>{doc.events.map((e, k) => <div key={k}>{e.created_at} · {e.stage}: {e.message}</div>)}</details>
       <details><summary>Extracted text</summary><pre>{doc.extracted_text}</pre></details>
     </div>
@@ -61,7 +62,6 @@ export default function App() {
   const [docs, setDocs] = useState([]);
   const [selected, setSelected] = useState(null);
   const [q, setQ] = useState("");
-  const [mode, setMode] = useState("keyword");
   const [searching, setSearching] = useState(false);
   const [err, setErr] = useState("");
 
@@ -82,7 +82,7 @@ export default function App() {
     e.preventDefault();
     if (!q.trim()) { setSearching(false); return api.list().then(setDocs); }
     setSearching(true);
-    setDocs(await api.search(q, mode));
+    setDocs(await api.search(q));
   };
 
   return (
@@ -92,7 +92,7 @@ export default function App() {
         <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv" onChange={onUpload} />
         <form onSubmit={onSearch}>
           <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select value={mode} onChange={(e) => setMode(e.target.value)}><option>keyword</option><option>semantic</option></select>
+          <button type="submit">Search</button>
         </form>
         {err && <p className="error">{err}</p>}
         <ul className="list">

@@ -2,7 +2,7 @@ body { font-family: system-ui, sans-serif; margin: 0; color: #1a1a1a; }
 .layout { display: grid; grid-template-columns: 340px 1fr; min-height: 100vh; }
 aside { padding: 16px; border-right: 1px solid #ddd; background: #fafafa; }
 main { padding: 16px; }
-input, select, button { padding: 6px 8px; margin: 4px 0; }
+input, button { padding: 6px 8px; margin: 4px 0; }
 .list { list-style: none; padding: 0; } .list li { display: flex; justify-content: space-between; padding: 8px; cursor: pointer; border-radius: 6px; }
 .list li.active, .list li:hover { background: #e8eefc; }
 .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #ddd; }

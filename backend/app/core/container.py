@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
 from app.repositories.document_repository import DocumentRepository
 from app.services.document_service import DocumentService
-from app.services.embedding_service import EmbeddingService
 from app.services.extraction_service import ExtractionService
 from app.services.ingestion_service import IngestionService
 from app.services.processing_service import ProcessingService
@@ -20,17 +19,7 @@ def get_db() -> Iterator[Session]:
 
 
 def get_document_service(db: Session = Depends(get_db)) -> DocumentService:
-    return DocumentService(DocumentRepository(db), EmbeddingService(), ValidationService())
-
-
-def backfill_document_embeddings() -> None:
-    embedder = EmbeddingService()
-    with SessionLocal() as db:
-        repo = DocumentRepository(db)
-        while documents := repo.missing_embeddings(limit=32):
-            for document_id, text in documents:
-                repo.backfill_embedding(document_id, text, embedder.embed_document(text))
-            db.commit()
+    return DocumentService(DocumentRepository(db), ValidationService())
 
 
 def run_processing_job(document_id: str) -> None:
@@ -38,5 +27,5 @@ def run_processing_job(document_id: str) -> None:
     with SessionLocal() as db:
         repo = DocumentRepository(db)
         ProcessingService(
-            repo, IngestionService(), ExtractionService(), ValidationService(), EmbeddingService()
+            repo, IngestionService(), ExtractionService(), ValidationService()
         ).process(document_id)
