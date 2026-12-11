@@ -142,3 +142,16 @@ def test_failed_registration_removes_saved_files(client):
         ])
     assert client.get(DOCUMENTS).json() == []
     assert list(Path(settings.upload_dir).glob("*")) == []
+
+
+def test_failed_correction_rolls_back_result_and_status(client):
+    upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", CSV, "text/csv")})
+    path = f"{DOCUMENTS}/{upload.json()[0]['id']}"
+    original = client.get(path).json()
+
+    with database.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE processing_events ADD CHECK (stage <> 'correction')"))
+    with pytest.raises(IntegrityError):
+        client.patch(f"{path}/result", json={"invoice_number": "INV-101"})
+
+    assert client.get(path).json() == original
