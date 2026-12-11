@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class LineItem(BaseModel):
@@ -24,6 +24,11 @@ class ResultOut(BaseModel):
     line_items: list[LineItem] = []
     uncertain_fields: list[str] = []
     manually_corrected: bool = False
+
+    @field_validator("line_items", mode="before")
+    @classmethod
+    def normalize_null_line_items(cls, value):
+        return [] if value is None else value
 
 
 class ResultUpdate(BaseModel):
