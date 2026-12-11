@@ -1,25 +1,39 @@
+import json as jsonlib
 import os
 from pathlib import Path
 from uuid import uuid4
 
 import fitz
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
+from starlette.concurrency import run_in_threadpool
 
 from app.core import container, database
 from app.core.config import settings
 from app.main import app
 from app.models.entities import ExtractedResult
+from app.workers.document_worker import _process_document
 
 
 DOCUMENTS = "/api/documents"
 CSV = b"Description,Quantity,Unit price,Amount\nHydraulic couplings,2,5,10\n"
+
+
+class InlineJobs:
+    async def process(self, *doc_ids):
+        for doc_id in doc_ids:
+            await run_in_threadpool(_process_document, doc_id)
+
+    async def index(self, *doc_ids):
+        pass
 
 
 @pytest.fixture
@@ -36,7 +50,8 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(database, "engine", engine)
     monkeypatch.setattr(container, "SessionLocal", sessionmaker(bind=engine, autoflush=False, expire_on_commit=False))
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
-    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr(""))
+    monkeypatch.setitem(app.dependency_overrides, container.get_job_queue, InlineJobs)
     try:
         migrations = Config(str(Path(__file__).resolve().parents[1] / "app/migrations/alembic.ini"))
         with engine.begin() as connection:
@@ -123,6 +138,23 @@ def test_upload_list_detail_search_and_correct(client):
         assert [item["id"] for item in client.get(f"{DOCUMENTS}/search", params={"q": query}).json()] == [first["id"]]
 
 
+def test_keyword_search_prefers_exact_invoice_number_and_filename(client):
+    for filename, invoice_number in (
+        ("INV-101.csv", "INV-101"),
+        ("bundle-INV-101.csv", "INV-101-B"),
+    ):
+        upload = client.post(DOCUMENTS, files=[("files", (filename, CSV, "text/csv"))])
+        assert upload.status_code == 202
+        document_id = upload.json()[0]["id"]
+        correction = client.patch(f"{DOCUMENTS}/{document_id}/result", json={"invoice_number": invoice_number})
+        assert correction.status_code == 200
+
+    for query in ("inv-101", "inv-101.csv"):
+        response = client.get(f"{DOCUMENTS}/search", params={"q": query, "limit": 1})
+        assert response.status_code == 200
+        assert [doc["filename"] for doc in response.json()] == ["INV-101.csv"]
+
+
 @pytest.mark.parametrize(("filename", "content", "status"), [
     ("invalid.txt", b"unsupported", 415),
     ("empty.csv", b"", 400),
@@ -191,7 +223,10 @@ def test_failed_document_can_be_reprocessed(client):
 
 
 def test_active_document_conflicts_and_unknown_document_returns_404(client, monkeypatch):
-    monkeypatch.setattr("app.handlers.documents.run_processing_job", lambda doc_id: None)
+    async def leave_queued(self, *doc_ids):
+        pass
+
+    monkeypatch.setattr(InlineJobs, "process", leave_queued)
     upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", CSV, "text/csv")})
     path = f"{DOCUMENTS}/{upload.json()[0]['id']}"
     assert client.get(path).json()["status"] == "queued"
@@ -202,3 +237,128 @@ def test_active_document_conflicts_and_unknown_document_returns_404(client, monk
     assert client.get(missing).status_code == 404
     assert client.post(f"{missing}/reprocess").status_code == 404
     assert client.patch(f"{missing}/result", json={"invoice_number": "INV-101"}).status_code == 404
+
+
+@pytest.mark.parametrize("gemini_reply", ["valid", "invalid", "unavailable"])
+def test_upload_extracts_with_gemini_and_falls_back(client, monkeypatch, gemini_reply):
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
+    calls = []
+
+    def gemini_post(url, *, headers, json, timeout):
+        calls.append(url)
+        assert headers["x-goog-api-key"] == "test-key"
+        assert "INV-77" in json["contents"][0]["parts"][0]["text"]
+        assert json["generationConfig"]["responseMimeType"] == "application/json"
+        request = httpx.Request("POST", url)
+        if gemini_reply == "unavailable":
+            return httpx.Response(503, request=request)
+        text = '{"total": "invalid"}' if gemini_reply == "invalid" else jsonlib.dumps({
+            "invoice_number": "GEMINI-77",
+            "subtotal": "100.00",
+            "tax": "10.00",
+            "total": "110.00",
+            "line_items": [{"description": "Widgets", "amount": "100.00"}],
+        })
+        return httpx.Response(200, request=request, json={
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}],
+        })
+
+    monkeypatch.setattr("app.llm_models.gemini.httpx.post", gemini_post)
+    csv = b"Invoice No: INV-77,Total: $110.00\nWidgets,110.00\n"
+    upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", csv, "text/csv")})
+    assert upload.status_code == 202, upload.text
+    document = client.get(f"{DOCUMENTS}/{upload.json()[0]['id']}").json()
+    assert len(calls) == 1
+    assert document["result"]["total"] == "110.00"
+    if gemini_reply == "valid":
+        assert document["result"]["invoice_number"] == "GEMINI-77"
+        assert document["result"]["line_items"][0]["amount"] == "100.00"
+    else:
+        assert document["result"]["invoice_number"] == "INV-77"
+        assert document["result"]["line_items"] == []
+
+
+@pytest.mark.parametrize("ids", [["one"], ["one", "one"], ["one", " "]])
+def test_comparison_requires_distinct_nonempty_document_ids(ids):
+    response = TestClient(app).post(f"{DOCUMENTS}/compare", json={"document_ids": ids})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("fixture_index", [0, 1])
+def test_compare_documents_uses_all_pages_or_rows(client, monkeypatch, fixture_index):
+    fixtures = Path(__file__).resolve().parents[1] / "testing_files"
+    cases = jsonlib.loads((fixtures / "cases.json").read_text())
+    case = cases["reconciliation"][fixture_index]
+    paths = [case["left"], case["right"]]
+    upload = client.post(DOCUMENTS, files=[
+        ("files", (Path(path).name, (fixtures / path).read_bytes())) for path in paths
+    ])
+    assert upload.status_code == 202, upload.text
+    ids = [document["id"] for document in upload.json()]
+    markdown = "## Comparison\n\nRCN-8202 has different tax and total amounts."
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
+    prompts = []
+
+    def gemini_post(url, *, headers, json, timeout):
+        assert url.endswith(f"/models/{settings.gemini_model}:generateContent")
+        assert headers["x-goog-api-key"] == "test-key"
+        prompts.append(json)
+        payload = jsonlib.loads(json["contents"][0]["parts"][0]["text"])
+        if len(prompts) == 1:
+            assert json["generationConfig"]["responseMimeType"] == "application/json"
+            assert [entry["document_id"] for entry in payload["documents"]] == ids
+            assert "--- page 5 ---" in payload["documents"][0]["text"]
+            assert "RCN-8206" in payload["documents"][1]["text"]
+            expected_marker = "--- page 6 ---" if fixture_index == 0 else "--- sheet: Invoices ---"
+            assert expected_marker in payload["documents"][1]["text"]
+            entries = []
+            for doc_id, path in zip(ids, paths, strict=True):
+                records = []
+                for invoice in cases["documents"][path]["invoices"]:
+                    record = dict(invoice)
+                    source = record.pop("source")
+                    location = f"Page {source['page']}" if "page" in source else f"{source['sheet']}, row {source['row']}"
+                    records.append({**record, "location": location})
+                entries.append({"document_id": doc_id, "invoices": records})
+            result = jsonlib.dumps({"documents": entries})
+        else:
+            assert [group["invoice_number"] for group in payload["differences"]] == ["RCN-8202", "RCN-8203"]
+            result = markdown
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": result}]}}],
+        })
+
+    monkeypatch.setattr("app.llm_models.gemini.httpx.post", gemini_post)
+    response = client.post(f"{DOCUMENTS}/compare", json={"document_ids": ids})
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert len(prompts) == 2
+    assert report["report_markdown"] == markdown
+    assert [group["invoice_number"] for group in report["matches"]] == ["RCN-8201"]
+    assert {group["invoice_number"]: group["differing_fields"] for group in report["differences"]} == {
+        "RCN-8202": ["tax", "total"],
+        "RCN-8203": ["currency"],
+    }
+    assert {group["invoice_number"]: group["missing_document_ids"] for group in report["missing_records"]} == {
+        "RCN-8205": [ids[1]],
+        "RCN-8206": [ids[0]],
+    }
+    [ambiguous] = report["ambiguous_records"]
+    assert ambiguous["invoice_number"] == "RCN-8204"
+    assert [record["document_id"] for record in ambiguous["records"]] == [ids[0], ids[1], ids[1]]
+    if fixture_index == 1:
+        assert ambiguous["records"][2]["location"] == "Invoices, row 6"
+    assert not report["unkeyed_records"]
+    assert [doc["id"] for doc in report["documents"]] == ids
+    rows = {row["invoice_number"]: row for row in report["records"]}
+    assert rows["RCN-8201"]["status"] == "match"
+    assert rows["RCN-8202"]["status"] == "different"
+    tax = next(field for field in rows["RCN-8202"]["fields"] if field["field"] == "tax")
+    assert tax["values"] == {ids[0]: "8.9", ids[1]: "10"}
+    assert tax["differs"]
+    assert rows["RCN-8205"]["status"] == "missing"
+    assert rows["RCN-8205"]["missing_document_ids"] == [ids[1]]
+    assert rows["RCN-8204"]["status"] == "incomplete"
+    assert len(rows["RCN-8204"]["sources"]) == 2
+    assert ";" in rows["RCN-8204"]["sources"][1]["location"]
+    assert any("RCN-8204" in note for note in report["notes"])

@@ -7,6 +7,7 @@ from typing import BinaryIO
 from app.core.config import settings
 from app.models.entities import Document
 from app.repositories.document_repository import DocumentRepository
+from app.services.knowledge_service import KnowledgeService
 from app.services.validation_service import ValidationService
 
 RESULT_KEYS = ("invoice_number", "invoice_date", "supplier_name", "customer_name",
@@ -20,8 +21,9 @@ class DocumentError(Exception):
 
 
 class DocumentService:
-    def __init__(self, repo: DocumentRepository, validator: ValidationService):
+    def __init__(self, repo: DocumentRepository, validator: ValidationService, knowledge: KnowledgeService | None = None):
         self.repo, self.validator = repo, validator
+        self.knowledge = knowledge
 
     def register_uploads(self, files: list[tuple[str, BinaryIO]]) -> list[Document]:
         validated = []
@@ -87,6 +89,7 @@ class DocumentService:
             self.repo.replace_issues(doc, issues)
             doc.status = "needs_review" if self.validator.needs_review(issues) else "completed"
             doc.error = None
+            self.repo.invalidate_knowledge(doc.id)
             self.repo.add_event(doc, "correction", f"Manual correction of: {', '.join(changes)}")
         return doc
 
@@ -97,11 +100,17 @@ class DocumentService:
                 raise DocumentError("Document is already being processed", 409)
             doc.status = "queued"
             doc.error = None
+            self.repo.invalidate_knowledge(doc.id)
             self.repo.add_event(doc, "reprocess", "Reprocessing requested")
         return doc
 
     def search(self, q: str, limit: int):
-        return self.repo.keyword_search(q, limit)
+        keyword = self.repo.keyword_search(q, limit)
+        if self.knowledge is None or len(keyword) == limit:
+            return keyword
+        seen = {doc.id for doc in keyword}
+        semantic = self.knowledge.search(q, limit * 2)
+        return (keyword + [doc for doc in semantic if doc.id not in seen])[:limit]
 
     @staticmethod
     def _current(doc: Document) -> dict:
