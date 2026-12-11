@@ -13,18 +13,23 @@ class KnowledgeRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def next_document(self) -> Document | None:
+    @staticmethod
+    def _pending(statement):
+        return statement.outerjoin(KnowledgeIndex, KnowledgeIndex.document_id == Document.id).where(
+            Document.status.in_((*SEARCHABLE, "failed")),
+            KnowledgeIndex.revision.is_(None),
+            or_(KnowledgeIndex.retry_at.is_(None), KnowledgeIndex.retry_at <= func.now()),
+        )
+
+    def pending_document_ids(self, limit: int) -> list[str]:
+        stmt = self._pending(select(Document.id)).order_by(Document.created_at, Document.id).limit(limit)
+        return list(self.db.scalars(stmt))
+
+    def pending_document(self, doc_id: str) -> Document | None:
         stmt = (
-            select(Document)
-            .outerjoin(KnowledgeIndex)
-            .where(
-                Document.status.in_((*SEARCHABLE, "failed")),
-                KnowledgeIndex.revision.is_(None),
-                or_(KnowledgeIndex.retry_at.is_(None), KnowledgeIndex.retry_at <= func.now()),
-            )
+            self._pending(select(Document))
+            .where(Document.id == doc_id)
             .options(lazyload(Document.issues), lazyload(Document.events))
-            .order_by(Document.created_at, Document.id)
-            .limit(1)
             .with_for_update(of=Document, skip_locked=True)
         )
         return self.db.scalar(stmt)

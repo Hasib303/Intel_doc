@@ -2,7 +2,7 @@
 from typing import Iterator
 
 import httpx
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -17,6 +17,7 @@ from app.services.extraction_service import ExtractionService
 from app.services.ingestion_service import IngestionService
 from app.services.processing_service import ProcessingService
 from app.services.validation_service import ValidationService
+from app.workers.queue.queue import JobQueue
 
 
 def get_db() -> Iterator[Session]:
@@ -46,10 +47,11 @@ def get_search_service(db: Session = Depends(get_db)) -> Iterator[DocumentServic
         yield DocumentService(repo, ValidationService(), build_knowledge_service(db, client))
 
 
-def run_processing_job(document_id: str) -> None:
-    """Background job entrypoint: owns its own DB session (not tied to the request)."""
-    with SessionLocal() as db:
-        repo = DocumentRepository(db)
-        ProcessingService(
-            repo, IngestionService(), ExtractionService(), ValidationService()
-        ).process(document_id)
+def get_job_queue(request: Request) -> JobQueue:
+    return request.app.state.job_queue
+
+
+def build_processing_service(db: Session) -> ProcessingService:
+    return ProcessingService(
+        DocumentRepository(db), IngestionService(), ExtractionService(), ValidationService()
+    )

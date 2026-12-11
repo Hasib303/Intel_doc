@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/docintel"
+    redis_url: str = "redis://127.0.0.1:6379/0"
     upload_dir: str = "./uploads"
     max_upload_mb: int = 50
     allowed_extensions: tuple = ("pdf", "jpg", "jpeg", "png", "tif", "tiff", "xlsx", "xls", "csv")

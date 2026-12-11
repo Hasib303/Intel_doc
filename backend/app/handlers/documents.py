@@ -1,12 +1,14 @@
 """Handler layer: HTTP concerns only; delegates to services."""
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from pydantic import StringConstraints
+from starlette.concurrency import run_in_threadpool
 
-from app.core.container import get_document_service, get_search_service, run_processing_job
+from app.core.container import get_document_service, get_job_queue, get_search_service
 from app.schemas.document import DocumentDetail, DocumentSummary, ResultUpdate
 from app.services.document_service import DocumentError, DocumentService
+from app.workers.queue.queue import JobQueue
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -16,13 +18,17 @@ def _http(e: DocumentError) -> HTTPException:
 
 
 @router.post("", response_model=list[DocumentSummary], status_code=202)
-def upload(files: list[UploadFile], bg: BackgroundTasks, svc: DocumentService = Depends(get_document_service)):
+async def upload(
+    files: list[UploadFile],
+    svc: DocumentService = Depends(get_document_service),
+    queue: JobQueue = Depends(get_job_queue),
+):
+    uploads = [(file.filename or "unnamed", file.file) for file in files]
     try:
-        docs = svc.register_uploads([(file.filename or "unnamed", file.file) for file in files])
+        docs = await run_in_threadpool(svc.register_uploads, uploads)
     except DocumentError as e:
         raise _http(e) from e
-    for doc in docs:
-        bg.add_task(run_processing_job, doc.id)
+    await queue.process(*(doc.id for doc in docs))
     return docs
 
 
@@ -49,18 +55,28 @@ def get_document(doc_id: str, svc: DocumentService = Depends(get_document_servic
 
 
 @router.patch("/{doc_id}/result", response_model=DocumentDetail)
-def correct_result(doc_id: str, body: ResultUpdate, svc: DocumentService = Depends(get_document_service)):
+async def correct_result(
+    doc_id: str, body: ResultUpdate,
+    svc: DocumentService = Depends(get_document_service),
+    queue: JobQueue = Depends(get_job_queue),
+):
     try:
-        return svc.correct(doc_id, body.model_dump(exclude_unset=True, mode="json"))
+        doc = await run_in_threadpool(svc.correct, doc_id, body.model_dump(exclude_unset=True, mode="json"))
     except DocumentError as e:
         raise _http(e) from e
+    await queue.index(doc_id)
+    return doc
 
 
 @router.post("/{doc_id}/reprocess", response_model=DocumentSummary, status_code=202)
-def reprocess(doc_id: str, bg: BackgroundTasks, svc: DocumentService = Depends(get_document_service)):
+async def reprocess(
+    doc_id: str,
+    svc: DocumentService = Depends(get_document_service),
+    queue: JobQueue = Depends(get_job_queue),
+):
     try:
-        doc = svc.prepare_reprocess(doc_id)
+        doc = await run_in_threadpool(svc.prepare_reprocess, doc_id)
     except DocumentError as e:
         raise _http(e) from e
-    bg.add_task(run_processing_job, doc.id)
+    await queue.process(doc.id)
     return doc
