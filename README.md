@@ -91,7 +91,7 @@ The final status is `completed` when validation finds no issues, `needs_review` 
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
 
-The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
+The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. [Alembic migrations](backend/app/migrations/) manage the database schema.
 
 ### Data model
 
@@ -120,6 +120,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 │   │   │   └── validation_service.py # Invoice validation rules
 │   │   ├── processors/               # PDF, image, and spreadsheet readers
 │   │   ├── repositories/             # DocumentRepository
+│   │   ├── migrations/               # Alembic configuration and schema revisions
 │   │   ├── models/entities.py        # SQLAlchemy tables
 │   │   └── schemas/document.py       # Pydantic API schemas
 │   ├── tests/                        # Parser, extraction, and validation tests
@@ -157,8 +158,11 @@ cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+python -m alembic -c app/migrations/alembic.ini upgrade head
 python -m uvicorn app.main:app --reload
 ```
+
+The initial revision creates all four tables and the PostgreSQL full-text search index. If an existing database was created by an older version of the app, verify that its tables, columns, constraints, and indexes match [the initial revision](backend/app/migrations/versions/0001_initial_schema.py). If it matches, record the baseline from `backend/` with `python -m alembic -c app/migrations/alembic.ini stamp 0001_initial_schema`, then run `upgrade head`.
 
 Open [Swagger UI](http://localhost:8000/docs) once Uvicorn starts. With this working directory, the backend saves original files in `backend/uploads/`.
 
@@ -201,7 +205,7 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. Returns HTTP 409 while the document is queued or processing. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
 
-Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
+Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test applies the migrations in its own schema and drops the schema afterward.
 
 ## Where to make changes
 
@@ -214,4 +218,4 @@ Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreS
 ## Known issues
 
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
-- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, semantic search, durable jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, semantic search, durable jobs, authentication, rate limiting, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
