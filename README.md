@@ -107,7 +107,6 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 .
 ├── docker-compose.yml                # Local PostgreSQL with pgvector
 ├── backend/
-│   ├── Dockerfile                    # Python, Tesseract, and Uvicorn
 │   ├── app/
 │   │   ├── main.py                   # FastAPI entry point
 │   │   ├── core/                     # Settings, dependency wiring, database setup
