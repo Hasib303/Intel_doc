@@ -114,7 +114,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ```text
 .
-├── docker-compose.yml                # Local app, PostgreSQL, llama-server, and Qdrant
+├── docker-compose.yml                # Self-hosted Qdrant
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI entry point
@@ -144,39 +144,51 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ## Getting started
 
-### Run the stack with Docker
+Run PostgreSQL, llama-server, the API, the indexer, and Vite on the host. Use Docker Compose for Qdrant.
 
-Install Docker with Compose, then start the stack from the repository root.
+### Start PostgreSQL and Qdrant
+
+Start your local PostgreSQL server and create a database with `createdb docintel`, or use an existing DocIntel database. From the repository root, start Qdrant.
 
 ```bash
-docker compose up -d --build
+docker compose up -d qdrant
 ```
 
-Open [DocIntel](http://localhost:5173) or [Swagger UI](http://localhost:8000/docs). On the first run, llama-server downloads the model into the `model-cache` volume. Check `curl -fsS http://localhost:8080/health` for model readiness. Indexing runs in the background, so newly processed files can appear in keyword search before semantic search.
+Qdrant listens on `127.0.0.1:6333` and stores vectors in the `qdrant-data` volume. Set `QDRANT_PORT` before starting Compose to change the host port.
 
-Use `POSTGRES_PORT`, `LLAMA_PORT`, `QDRANT_PORT`, `API_PORT`, or `WEB_PORT` to change a published port if it is already in use. Compose keeps uploaded files, PostgreSQL data, the model cache, and Qdrant data in named volumes.
+### Start llama-server
 
-### Run the API and frontend on the host
-
-Start the dependencies with Docker, then install and run the backend with Python 3.12 and Tesseract available on the host.
+Install a native [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases) that supports EmbeddingGemma 2. On first launch, the command downloads the exact text model from Hugging Face into the llama.cpp cache.
 
 ```bash
-docker compose up -d db llama-server qdrant
-cd backend
+llama-server --hf-repo unsloth/embeddinggemma-2-GGUF --hf-file embeddinggemma-2-UD-Q4_K_XL.gguf --no-mmproj --alias embeddinggemma-2-UD-Q4_K_XL --embeddings --ctx-size 4096 --batch-size 4096 --ubatch-size 4096 --parallel 1 --host 127.0.0.1 --port 8080
+curl -fsS http://127.0.0.1:8080/health
+```
+
+Run the health check in a separate terminal. If you already downloaded the GGUF, replace the `--hf-repo` and `--hf-file` options with `--model /path/to/embeddinggemma-2-UD-Q4_K_XL.gguf`.
+
+### Start the API, indexer, and frontend
+
+Install Python 3.12 and Tesseract on the host. Set the following in `backend/.env`. Use the database URL for your local PostgreSQL server. The example uses your current OS user and a Unix socket.
+
+```dotenv
+DATABASE_URL=postgresql+psycopg2:///docintel
+LLAMA_SERVER_URL=http://127.0.0.1:8080
+QDRANT_URL=http://127.0.0.1:6333
+```
+
+From `backend/`, install the dependencies and start FastAPI.
+
+```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-export LLAMA_SERVER_URL=http://localhost:8080 QDRANT_URL=http://localhost:6333
 python -m uvicorn app.main:app --reload
 ```
 
-Run the indexer in a second terminal from `backend/`, in the same virtual environment and with the same settings. You can save the URLs in `backend/.env` for both processes.
+In a second terminal, activate the same virtual environment and run `python -m app.knowledge_worker` from `backend/`. The indexer runs in the background, so processed files can appear in keyword search before semantic search.
 
-```bash
-python -m app.knowledge_worker
-```
-
-Run `npm ci` and `npm run dev` from `frontend/` to start the web app. Set `API_PROXY_TARGET` if the API uses a different port.
+With Node.js installed, run `npm ci` and `npm run dev` from `frontend/` in another terminal. Open [DocIntel](http://localhost:5173) or [Swagger UI](http://localhost:8000/docs).
 
 ## Configuration
 
@@ -189,11 +201,11 @@ The backend loads settings from `backend/.env` and gives process environment var
 | `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
 | `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
-| `LLAMA_SERVER_URL` | Base URL for llama-server. Set both this and `QDRANT_URL` to enable semantic search. Compose sets both. |
+| `LLAMA_SERVER_URL` | Base URL for llama-server. Set both this and `QDRANT_URL` to enable semantic search. |
 | `QDRANT_URL` | Base URL for Qdrant. Use the same URL and collection in the API and the indexer. |
 | `QDRANT_COLLECTION` | Defaults to `docintel_embeddinggemma_2_q4_k_xl_v1`. Use a dedicated collection for each DocIntel database. |
 | `SEMANTIC_SCORE_THRESHOLD` | Minimum cosine similarity for semantic matches. Defaults to `0.6`. |
-| `VITE_API_URL` | Defaults to the same-origin `/api/documents`. Vite proxies API requests to `API_PROXY_TARGET`, which defaults to `http://localhost:8000`. |
+| `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` when setting a different URL. |
 
 ## API reference
 
@@ -213,14 +225,20 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 
 Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
 
-Use a dedicated Compose project for the workflow test. It uploads sample files and restarts the indexer, llama-server, and Qdrant. The API requests go through the same Vite proxy the browser uses.
+Use a separate PostgreSQL database and Qdrant project for the workflow test. Start the API and Vite with the test database and Qdrant URL. The workflow test starts and stops its own native llama-server and indexer, so leave both processes stopped before running it. The GGUF must be available as a local file.
+
+Set `QDRANT_URL=http://127.0.0.1:56333` and `LLAMA_SERVER_URL=http://127.0.0.1:8080` for the test API. Use the same `DATABASE_URL` for the API and workflow test. Then run the test from the repository root.
 
 ```bash
-export POSTGRES_PORT=55432 LLAMA_PORT=58080 QDRANT_PORT=56333 API_PORT=58000 WEB_PORT=55173
-docker compose -p docintel-kb-workflow up -d --build
-python3.12 backend/tests/workflow_knowledge.py --project docintel-kb-workflow --web http://localhost:55173 --llama http://localhost:58080 --qdrant http://localhost:56333
-docker compose -p docintel-kb-workflow down
+QDRANT_PORT=56333 docker compose -p docintel-kb-workflow up -d qdrant
+cd backend
+source .venv/bin/activate
+python -m tests.workflow_knowledge --project docintel-kb-workflow --qdrant http://127.0.0.1:56333 --model /path/to/embeddinggemma-2-UD-Q4_K_XL.gguf
+cd ..
+QDRANT_PORT=56333 docker compose -p docintel-kb-workflow down
 ```
+
+The test uploads sample documents, checks retrieval and indexing, and restarts the dedicated Qdrant container. Use `--llama-server` if the native executable is outside `PATH`. Use `--api`, `--web`, and `--llama-port` if you use different local ports.
 
 ## Where to make changes
 
