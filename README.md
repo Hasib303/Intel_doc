@@ -4,6 +4,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 
 ## Table of contents
 
+- [User guide](docs/users_guide.md)
 - [Stack](#stack)
 - [Architecture](#architecture)
   - [Layers](#layers)
@@ -12,6 +13,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
   - [Data model](#data-model)
   - [Project layout](#project-layout)
 - [Getting started](#getting-started)
+- [Testing](#testing)
 - [Configuration](#configuration)
 - [API reference](#api-reference)
 - [Test the running stack](#test-the-running-stack)
@@ -191,6 +193,80 @@ The document worker handles uploads and reprocessing. The knowledge worker updat
 
 With Node.js installed, run `npm ci` and `npm run dev` from `frontend/` in another terminal. Open [DocIntel](http://localhost:5173) or [Swagger UI](http://localhost:8000/docs).
 
+## Testing
+
+### Verify the frontend in your browser
+
+#### Open the app and create two sample files
+
+Follow [Getting started](#getting-started). Use this command for the document worker to select the built-in extractor for predictable results. If the document worker is already running, stop it first.
+
+```bash
+ANTHROPIC_API_KEY="" python -m arq app.workers.document_worker.WorkerSettings
+```
+
+Open [DocIntel](http://localhost:5173). Paste this block into a spare terminal to create an invoice with an incorrect total and an unreadable PDF.
+
+```bash
+demo_dir=$(mktemp -d)
+demo_id=$(date +%s)
+cat > "$demo_dir/invoice-$demo_id.csv" <<EOF
+Text
+Invoice Number: DEMO-$demo_id
+Invoice Date: 2026-01-15
+Supplier: Demo Supplies
+Customer: Demo Customer
+Subtotal: 100.00
+Tax: 10.00
+Total: 115.00 USD
+EOF
+printf 'This is an unreadable PDF.\n' > "$demo_dir/broken-$demo_id.pdf"
+printf 'Sample folder: %s\nInvoice to search for: invoice-%s.csv\n' "$demo_dir" "$demo_id"
+```
+
+#### Check each Task 6 workflow
+
+| Step | What to do | What you should see |
+| --- | --- | --- |
+| 1. Upload during a search | Search for `no-matching-documents`. With the search still active, open the file picker and choose both files from the sample folder. On macOS, press **Command-Shift-G** in the picker and paste the folder path. | The search clears, both files appear, and the invoice opens. |
+| 2. Watch processing | Keep the page open. | The invoice reaches `needs_review` and the PDF reaches `failed`. Small files can finish before you see `queued` or `processing`. |
+| 3. Inspect the invoice | Open **Extracted text** and look at the invoice fields and issues. | The text contains **Demo Supplies**, the `total` field shows `115.00`, and the issues include `total_mismatch`. |
+| 4. Save a correction | Change `total` to `110.00` and click **Save corrections**. Refresh the browser and reopen the invoice. | The `total_mismatch` issue disappears, and `110.00` survives the refresh. The built-in extractor flags the missing line items for review, so `needs_review` is expected. |
+| 5. Find it again | Search for the invoice filename printed in the terminal. Then click **Clear**. | The search finds the invoice and hides the PDF. Clearing the search brings both files back. |
+| 6. Retry a failed file | Open the PDF, click **Reprocess**, and open **History**. | History includes **Reprocessing requested**. The PDF returns to `failed` because the file is still unreadable. |
+
+For your walkthrough recording, show steps 1–5 in order. Pause on `total_mismatch` before you save, then show the corrected `110.00` after refreshing.
+
+#### Check line-item editing
+
+If you already have an invoice with line items, edit a cell, save, and reopen the invoice after refreshing to verify that your edit persisted.
+
+To use the sample invoice, open [Swagger UI](http://localhost:8000/docs). Run `GET /api/documents/search` with the sample filename as `q` and copy the invoice's `id`. Use it as `doc_id` in `PATCH /api/documents/{doc_id}/result` with this request body.
+
+```json
+{
+  "line_items": [
+    { "description": "Supplies", "quantity": "1", "unit_price": "100.00", "amount": "90.00" }
+  ]
+}
+```
+
+Refresh DocIntel, reopen the invoice, and change **Amount** to `100.00`. Save and refresh again. The new amount persists, and the `line_item_mismatch` issue disappears.
+
+### Run automated checks
+
+Build the frontend from the repository root after installing its dependencies.
+
+```bash
+npm --prefix frontend run build
+```
+
+Run the backend tests from the activated environment in `backend/`. To include the API integration tests, set `TEST_DATABASE_URL` to a PostgreSQL connection URL first. Each API integration test creates and drops its own schema.
+
+```bash
+python -m pytest -q
+```
+
 ## Configuration
 
 The backend loads settings from `backend/.env` and gives process environment variables precedence. The frontend reads its API URL in [`frontend/src/api.js`](frontend/src/api.js).
@@ -200,7 +276,7 @@ The backend loads settings from `backend/.env` and gives process environment var
 | `DATABASE_URL` | Defaults to `postgresql+psycopg2://postgres:postgres@localhost:5432/docintel`. |
 | `REDIS_URL` | Defaults to `redis://127.0.0.1:6379/0`. Use the same URL for FastAPI and both workers. |
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
-| `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
+| `ANTHROPIC_API_KEY` | Optional. Export it before starting the document worker to enable Anthropic extraction. An empty key selects the regex fallback. |
 | `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `LLAMA_SERVER_URL` | Base URL for llama-server. Set both this and `QDRANT_URL` to enable semantic search. |
@@ -219,13 +295,11 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `POST /api/documents` | Upload files using the multipart field `files`. A supported, nonempty batch returns HTTP 202 and one summary per document. |
 | `GET /api/documents` | List documents. Supports `status`, `limit` from 1 to 200, and nonnegative `offset`. |
 | `GET /api/documents/{id}` | Get the status, extracted text, invoice result, validation issues, and events. |
-| `GET /api/documents/search` | Search documents by keyword and meaning. Supply `q` up to 2,048 characters and `limit` from 1 to 100. |
+| `GET /api/documents/search` | Search documents by keyword, with exact filename and invoice number matches first. When enabled, semantic search fills remaining slots. Supply `q` up to 2,048 characters and `limit` from 1 to 100. |
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. Returns HTTP 409 while the document is queued or processing. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
 
 ## Test the running stack
-
-Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
 
 Start the test databases in a separate Compose project from the repository root.
 
@@ -256,4 +330,5 @@ The test checks job persistence across a Redis restart, recovery of interrupted 
 ## Known issues
 
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
-- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Comparison.** The UI selects documents and displays comparison results when the comparison API is available. PDF-to-PDF and PDF-to-Excel reconciliation still need that endpoint.
+- **Pending work.** Authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.

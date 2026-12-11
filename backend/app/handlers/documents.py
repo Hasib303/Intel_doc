@@ -39,7 +39,15 @@ def list_documents(status: Literal["queued", "processing", "completed", "needs_r
     return svc.list(status, limit, offset)
 
 
-@router.get("/search", response_model=list[DocumentSummary])
+@router.get(
+    "/search",
+    response_model=list[DocumentSummary],
+    description=(
+        "Search filenames, invoice numbers, supplier and customer names, and extracted text. "
+        "Exact filename and invoice number matches appear first. "
+        "Semantic matches can fill remaining slots when semantic search is enabled."
+    ),
+)
 def search(q: Annotated[str, Query(min_length=1, max_length=2048), StringConstraints(strip_whitespace=True)],
            limit: int = Query(20, ge=1, le=100),
            svc: DocumentService = Depends(get_search_service)):
