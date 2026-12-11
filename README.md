@@ -14,6 +14,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [API reference](#api-reference)
+- [Test the running stack](#test-the-running-stack)
 - [Where to make changes](#where-to-make-changes)
 - [Known issues](#known-issues)
 
@@ -27,7 +28,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
 | Invoice extraction | Anthropic when configured, with a regex fallback |
-| Search | PostgreSQL full-text search |
+| Search | PostgreSQL keyword search, llama-server embeddings, and Qdrant vector search |
 
 ## Architecture
 
@@ -87,6 +88,12 @@ Both services use the same repository. `DocumentService` writes original files t
 
 The final status is `completed` when validation finds no issues, `needs_review` when it finds issues, or `failed` when processing raises an error.
 
+### Knowledge base
+
+PostgreSQL stores the extracted text and invoice fields. The indexer reads finished documents, including earlier uploads, and sends overlapping text chunks and invoice metadata to llama-server. It stores the 768-dimensional embeddings in Qdrant. The model is [Unsloth EmbeddingGemma 2 UD-Q4_K_XL](https://huggingface.co/unsloth/embeddinggemma-2-GGUF/blob/main/embeddinggemma-2-UD-Q4_K_XL.gguf).
+
+Search returns keyword matches first, followed by semantic matches ranked by the best chunk per document. PostgreSQL checks each indexed revision before serving results. Corrections and reprocessing invalidate the previous revision and queue the updated document for indexing. Search falls back to keyword matches while llama-server or Qdrant is unavailable. The indexer retries failed writes.
+
 ### Dependency injection
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
@@ -101,15 +108,17 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 | `extracted_results` | At most one row per document. Stores invoice fields, line items as JSON, uncertain fields, and the manual-correction flag. |
 | `validation_issues` | Zero or more rows per document. Stores the field, severity, and message for each issue. |
 | `processing_events` | Zero or more rows per document. Stores timestamped stages, failures, corrections, and reprocessing requests. |
+| `knowledge_index` | Tracks the indexed revision or the next retry time for each document. |
 
 ### Project layout
 
 ```text
 .
-├── docker-compose.yml                # Local PostgreSQL
+├── docker-compose.yml                # Local app, PostgreSQL, llama-server, and Qdrant
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI entry point
+│   │   ├── knowledge_worker.py       # Background knowledge indexing
 │   │   ├── core/                     # Settings, dependency wiring, database setup
 │   │   ├── handlers/documents.py     # Document routes
 │   │   ├── services/
@@ -119,7 +128,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 │   │   │   ├── extraction_service.py # Anthropic prompt and regex fallback
 │   │   │   └── validation_service.py # Invoice validation rules
 │   │   ├── processors/               # PDF, image, and spreadsheet readers
-│   │   ├── repositories/             # DocumentRepository
+│   │   ├── repositories/             # PostgreSQL and Qdrant access
 │   │   ├── models/entities.py        # SQLAlchemy tables
 │   │   └── schemas/document.py       # Pydantic API schemas
 │   ├── tests/                        # Parser, extraction, and validation tests
@@ -135,44 +144,39 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ## Getting started
 
-Install Docker with Compose for PostgreSQL, Python 3.12 and Tesseract for the backend, and Node.js with npm for the frontend. Run FastAPI and Vite in separate local terminals.
+### Run the stack with Docker
 
-### Start PostgreSQL
-
-Start PostgreSQL from the repository root. The [Compose file](docker-compose.yml) publishes port `5432` and stores database files in the `pgdata` volume.
+Install Docker with Compose, then start the stack from the repository root.
 
 ```bash
-docker compose up -d db
-docker compose exec -T db pg_isready -U postgres -d docintel
+docker compose up -d --build
 ```
 
-If you already have a PostgreSQL database, set `DATABASE_URL` to its connection URL and skip the Compose commands.
+Open [DocIntel](http://localhost:5173) or [Swagger UI](http://localhost:8000/docs). On the first run, llama-server downloads the model into the `model-cache` volume. Check `curl -fsS http://localhost:8080/health` for model readiness. Indexing runs in the background, so newly processed files can appear in keyword search before semantic search.
 
-### Run the backend locally
+Use `POSTGRES_PORT`, `LLAMA_PORT`, `QDRANT_PORT`, `API_PORT`, or `WEB_PORT` to change a published port if it is already in use. Compose keeps uploaded files, PostgreSQL data, the model cache, and Qdrant data in named volumes.
 
-Once PostgreSQL accepts connections, run these commands from the repository root. The backend defaults to `localhost:5432` with the Compose credentials. To set the connection explicitly, put `DATABASE_URL` in `backend/.env`.
+### Run the API and frontend on the host
+
+Start the dependencies with Docker, then install and run the backend with Python 3.12 and Tesseract available on the host.
 
 ```bash
+docker compose up -d db llama-server qdrant
 cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+export LLAMA_SERVER_URL=http://localhost:8080 QDRANT_URL=http://localhost:6333
 python -m uvicorn app.main:app --reload
 ```
 
-Open [Swagger UI](http://localhost:8000/docs) once Uvicorn starts. With this working directory, the backend saves original files in `backend/uploads/`.
-
-### Run the frontend locally
-
-In another terminal, run these commands from the repository root.
+Run the indexer in a second terminal from `backend/`, in the same virtual environment and with the same settings. You can save the URLs in `backend/.env` for both processes.
 
 ```bash
-cd frontend
-npm ci
-npm run dev
+python -m app.knowledge_worker
 ```
 
-Open the [web app](http://localhost:5173).
+Run `npm ci` and `npm run dev` from `frontend/` to start the web app. Set `API_PROXY_TARGET` if the API uses a different port.
 
 ## Configuration
 
@@ -185,7 +189,11 @@ The backend loads settings from `backend/.env` and gives process environment var
 | `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
 | `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
-| `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` in the base URL. |
+| `LLAMA_SERVER_URL` | Base URL for llama-server. Set both this and `QDRANT_URL` to enable semantic search. Compose sets both. |
+| `QDRANT_URL` | Base URL for Qdrant. Use the same URL and collection in the API and the indexer. |
+| `QDRANT_COLLECTION` | Defaults to `docintel_embeddinggemma_2_q4_k_xl_v1`. Use a dedicated collection for each DocIntel database. |
+| `SEMANTIC_SCORE_THRESHOLD` | Minimum cosine similarity for semantic matches. Defaults to `0.6`. |
+| `VITE_API_URL` | Defaults to the same-origin `/api/documents`. Vite proxies API requests to `API_PROXY_TARGET`, which defaults to `http://localhost:8000`. |
 
 ## API reference
 
@@ -197,11 +205,22 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `POST /api/documents` | Upload files using the multipart field `files`. A supported, nonempty batch returns HTTP 202 and one summary per document. |
 | `GET /api/documents` | List documents. Supports `status`, `limit` from 1 to 200, and nonnegative `offset`. |
 | `GET /api/documents/{id}` | Get the status, extracted text, invoice result, validation issues, and events. |
-| `GET /api/documents/search` | Search extracted text, filenames, invoice numbers, and supplier or customer names with `q`. Supports `limit` from 1 to 100. |
+| `GET /api/documents/search` | Search documents by keyword and meaning. Supply `q` up to 2,048 characters and `limit` from 1 to 100. |
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. Returns HTTP 409 while the document is queued or processing. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
 
+## Test the running stack
+
 Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
+
+Use a dedicated Compose project for the workflow test. It uploads sample files and restarts the indexer, llama-server, and Qdrant. The API requests go through the same Vite proxy the browser uses.
+
+```bash
+export POSTGRES_PORT=55432 LLAMA_PORT=58080 QDRANT_PORT=56333 API_PORT=58000 WEB_PORT=55173
+docker compose -p docintel-kb-workflow up -d --build
+python3.12 backend/tests/workflow_knowledge.py --project docintel-kb-workflow --web http://localhost:55173 --llama http://localhost:58080 --qdrant http://localhost:56333
+docker compose -p docintel-kb-workflow down
+```
 
 ## Where to make changes
 
@@ -214,4 +233,4 @@ Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreS
 ## Known issues
 
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
-- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, semantic search, durable jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, durable document processing jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
