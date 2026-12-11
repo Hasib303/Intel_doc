@@ -29,6 +29,10 @@ class DocumentRepository:
     def get(self, doc_id: str, *, for_update: bool = False) -> Document | None:
         return self.db.get(Document, doc_id, with_for_update=for_update or None)
 
+    def get_for_comparison(self, document_ids: list[str]) -> list[Document]:
+        stmt = select(Document).where(Document.id.in_(document_ids)).options(lazyload("*"))
+        return list(self.db.scalars(stmt))
+
     def list(self, status: str | None, limit: int, offset: int) -> list[Document]:
         stmt = DOCUMENT_SUMMARIES.limit(limit).offset(offset)
         if status:

@@ -27,6 +27,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
 | Invoice extraction | Gemini when configured, with a regex fallback |
+| Cross-document comparison | Gemini extraction and reporting, with invoice reconciliation in the backend |
 | Search | PostgreSQL full-text search |
 
 ## Architecture
@@ -67,7 +68,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
                └───────────────────────────────┘
 ```
 
-Both services use the same repository. `DocumentService` writes original files to the upload directory, and `ProcessingService` reads them through `IngestionService`.
+`DocumentService` writes original files to the upload directory, and `ProcessingService` reads them through `IngestionService`. `ComparisonService` reads stored document text through the same repository and calls Gemini through an injected client. Its [prompts](backend/app/prompts/document_comparison.py) cover invoice extraction and Markdown reporting.
 
 | Layer | What belongs there |
 | --- | --- |
@@ -91,7 +92,7 @@ The final status is `completed` when validation finds no issues, `needs_review` 
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
 
-The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The container injects Gemini into single-document extraction. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
+The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The container injects the same Gemini client configuration into single-document extraction and comparison. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
 
 ### Data model
 
@@ -183,8 +184,8 @@ The backend loads settings from `backend/.env` and gives process environment var
 | --- | --- |
 | `DATABASE_URL` | Defaults to `postgresql+psycopg2://postgres:postgres@localhost:5432/docintel`. |
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
-| `GEMINI_API_KEY` | Set in the backend environment or `backend/.env` to enable Gemini invoice extraction. Extraction falls back to regex if the key is missing or Gemini fails. |
-| `GEMINI_MODEL` | Defaults to `gemini-3.8-flash`. Choose a Gemini model that supports structured output. |
+| `GEMINI_API_KEY` | Set in the backend environment or `backend/.env` to enable Gemini invoice extraction and document comparison. Single-document extraction falls back to regex if the key is missing or Gemini fails. |
+| `GEMINI_MODEL` | Defaults to `gemini-3.8-flash`. Both workflows use this model. Choose a Gemini model that supports structured output. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` in the base URL. |
 
@@ -197,10 +198,33 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `GET /health` | Check whether the API is responding. |
 | `POST /api/documents` | Upload files using the multipart field `files`. A supported, nonempty batch returns HTTP 202 and one summary per document. |
 | `GET /api/documents` | List documents. Supports `status`, `limit` from 1 to 200, and nonnegative `offset`. |
+| `POST /api/documents/compare` | Compare invoice records across processed documents and return structured findings and a Markdown report. |
 | `GET /api/documents/{id}` | Get the status, extracted text, invoice result, validation issues, and events. |
 | `GET /api/documents/search` | Search extracted text, filenames, invoice numbers, and supplier or customer names with `q`. Supports `limit` from 1 to 100. |
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. Returns HTTP 409 while the document is queued or processing. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
+
+### Compare documents
+
+Send 2 to 100 distinct `document_ids` for documents in `completed` or `needs_review` status.
+
+```json
+{"document_ids": ["7efa2ae2-7646-4729-861c-a57c981599c2", "cc47008b-3899-4190-ad43-d09fb1975bc2"]}
+```
+
+The backend sends the stored page and sheet text to Gemini for multi-invoice extraction. The source text includes all imported rows and excludes corrections stored separately in the single-invoice review result. The backend matches invoice numbers after trimming surrounding whitespace and ignoring case. Gemini writes the Markdown report from the findings.
+
+| Response field | Contents |
+| --- | --- |
+| `documents` | Document IDs and filenames in selection order. |
+| `matches` | Invoice numbers found exactly once in each selected document with matching values. |
+| `differences` | Invoice numbers found in multiple documents with differing fields. Each item lists `differing_fields` and includes the records with the field values. Amounts are decimal strings. |
+| `missing_records` | Invoice numbers absent from one or more selected documents, with `missing_document_ids`. A record can also have differences among the files that contain it. |
+| `ambiguous_records` | Invoice numbers that occur more than once in a document. Each item includes the duplicate records for review. |
+| `unkeyed_records` | Records without a readable invoice number. |
+| `report_markdown` | Reviewer-facing summary of the findings. |
+
+Each invoice record includes its document ID and source location. The endpoint returns `404` for unknown IDs, `409` for documents that cannot yet be compared, and `413` when the serialized document input exceeds 500,000 bytes. Missing Gemini configuration returns `503`. A failed or invalid Gemini response returns `502`, and a timeout returns `504`.
 
 Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
 
@@ -215,4 +239,4 @@ Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreS
 ## Known issues
 
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
-- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, semantic search, durable jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Pending work.** Document comparison in the web app, semantic search, durable jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.

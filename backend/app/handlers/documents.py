@@ -4,8 +4,10 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
 from pydantic import StringConstraints
 
-from app.core.container import get_document_service, run_processing_job
+from app.core.container import get_comparison_service, get_document_service, run_processing_job
+from app.schemas.comparison import CompareDocumentsRequest, CompareDocumentsResponse
 from app.schemas.document import DocumentDetail, DocumentSummary, ResultUpdate
+from app.services.comparison_service import ComparisonService
 from app.services.document_service import DocumentError, DocumentService
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -38,6 +40,14 @@ def search(q: Annotated[str, Query(min_length=1), StringConstraints(strip_whites
            limit: int = Query(20, ge=1, le=100),
            svc: DocumentService = Depends(get_document_service)):
     return svc.search(q, limit)
+
+
+@router.post("/compare", response_model=CompareDocumentsResponse)
+def compare_documents(body: CompareDocumentsRequest, svc: ComparisonService = Depends(get_comparison_service)):
+    try:
+        return svc.compare(body.document_ids)
+    except DocumentError as e:
+        raise _http(e) from e
 
 
 @router.get("/{doc_id}", response_model=DocumentDetail)
