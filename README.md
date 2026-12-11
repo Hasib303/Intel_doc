@@ -83,7 +83,7 @@ Search returns keyword matches first, followed by semantic matches ranked by the
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
 
-Each job opens its own database session. The workers also look for pending PostgreSQL records so they can recover uploads accepted during a Redis outage, resume interrupted document processing, and index older documents. PostgreSQL locks prevent concurrent processing of the same document. [Database setup](backend/app/core/database.py) creates missing tables and the full-text index.
+Each job opens its own database session. The workers also look for pending PostgreSQL records so they can recover uploads accepted during a Redis outage, resume interrupted document processing, and index older documents. PostgreSQL locks prevent concurrent processing of the same document. [Alembic migrations](backend/app/migrations/) manage the PostgreSQL schema.
 
 ### Data model
 
@@ -115,6 +115,7 @@ Each job opens its own database session. The workers also look for pending Postg
 │   │   ├── llm_models/               # Gemini API client
 │   │   ├── processors/               # PDF, image, and spreadsheet readers
 │   │   ├── repositories/             # PostgreSQL and Qdrant access
+│   │   ├── migrations/               # Alembic configuration and schema revisions
 │   │   ├── models/entities.py        # SQLAlchemy tables
 │   │   └── schemas/document.py       # Pydantic API schemas
 │   ├── tests/                        # Parser, extraction, and validation tests
@@ -180,8 +181,11 @@ From `backend/`, install the dependencies and start FastAPI.
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+python -m alembic -c app/migrations/alembic.ini upgrade head
 python -m uvicorn app.main:app --reload
 ```
+
+Run the migration before starting the API or workers. For an existing database created by the app before Alembic, verify that the four document tables, constraints, and indexes match [the initial revision](backend/app/migrations/versions/0001_initial_schema.py). If `knowledge_index` already exists, verify it against [the knowledge-index revision](backend/app/migrations/versions/0002_knowledge_index.py). Then run `python -m alembic -c app/migrations/alembic.ini stamp 0001_initial_schema` from `backend/` and run `upgrade head` as above. The upgrade preserves an existing `knowledge_index` table and its rows.
 
 From `backend/`, activate the same virtual environment in two more terminals. Run one worker command per terminal.
 
@@ -262,7 +266,7 @@ Build the frontend from the repository root after installing its dependencies.
 npm --prefix frontend run build
 ```
 
-Run the backend tests from the activated environment in `backend/`. To include the API integration tests, set `TEST_DATABASE_URL` to a PostgreSQL connection URL first. Each API integration test creates and drops its own schema.
+Run the backend tests from the activated environment in `backend/`. To include the API integration tests, set `TEST_DATABASE_URL` to a PostgreSQL connection URL first. Each API integration test applies the migrations in its own schema and drops the schema afterward.
 
 ```bash
 python -m pytest -q
@@ -356,4 +360,4 @@ The test checks job persistence across a Redis restart, recovery of interrupted 
 
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
 - **Comparison.** The UI selects documents and displays comparison results when the comparison API is available. PDF-to-PDF and PDF-to-Excel reconciliation still need that endpoint.
-- **Pending work.** Authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Pending work.** Authentication, rate limiting, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.

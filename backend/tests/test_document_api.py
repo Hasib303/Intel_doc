@@ -6,6 +6,8 @@ from uuid import uuid4
 import fitz
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import create_engine, text, update
@@ -51,6 +53,10 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "gemini_api_key", SecretStr(""))
     monkeypatch.setitem(app.dependency_overrides, container.get_job_queue, InlineJobs)
     try:
+        migrations = Config(str(Path(__file__).resolve().parents[1] / "app/migrations/alembic.ini"))
+        with engine.begin() as connection:
+            migrations.attributes["connection"] = connection
+            command.upgrade(migrations, "head")
         with TestClient(app) as test_client:
             yield test_client
     finally:

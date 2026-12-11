@@ -12,7 +12,6 @@ from app.workers.queue.queue import (
     PROCESS_DOCUMENT,
     RECOVERY_BATCH,
     JobQueue,
-    initialize_worker,
     serialize_job,
     worker_redis_settings,
 )
@@ -46,7 +45,6 @@ class WorkerSettings:
     redis_settings = worker_redis_settings()
     job_serializer = serialize_job
     job_deserializer = json.loads
-    on_startup = initialize_worker
     job_completion_wait = 15
     job_timeout = 900
     max_jobs = 1

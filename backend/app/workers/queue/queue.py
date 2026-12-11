@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 
@@ -45,12 +44,6 @@ class JobQueue:
 def api_redis() -> ArqRedis:
     pool = ConnectionPool.from_url(settings.redis_url, socket_connect_timeout=1, socket_timeout=1)
     return ArqRedis(pool_or_conn=pool, job_serializer=serialize_job, job_deserializer=json.loads)
-
-
-async def initialize_worker(_: dict) -> None:
-    from app.core.database import init_db
-
-    await asyncio.to_thread(init_db)
 
 
 def worker_redis_settings() -> RedisSettings:
