@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.container import backfill_document_embeddings
 from app.core.database import init_db
 from app.handlers import documents
 
@@ -11,6 +12,7 @@ from app.handlers import documents
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    backfill_document_embeddings()
     yield
 
 

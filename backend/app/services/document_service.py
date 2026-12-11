@@ -68,7 +68,7 @@ class DocumentService:
 
     def search(self, q: str, mode: str, limit: int):
         if mode == "semantic":
-            return self.repo.semantic_search(self.embedder.embed(q), limit)
+            return self.repo.semantic_search(self.embedder.embed_query(q), limit)
         return self.repo.keyword_search(q, limit)
 
     @staticmethod

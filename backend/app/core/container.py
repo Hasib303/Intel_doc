@@ -23,6 +23,16 @@ def get_document_service(db: Session = Depends(get_db)) -> DocumentService:
     return DocumentService(DocumentRepository(db), EmbeddingService(), ValidationService())
 
 
+def backfill_document_embeddings() -> None:
+    embedder = EmbeddingService()
+    with SessionLocal() as db:
+        repo = DocumentRepository(db)
+        while documents := repo.missing_embeddings(limit=32):
+            for document_id, text in documents:
+                repo.backfill_embedding(document_id, text, embedder.embed_document(text))
+            db.commit()
+
+
 def run_processing_job(document_id: str) -> None:
     """Background job entrypoint: owns its own DB session (not tied to the request)."""
     with SessionLocal() as db:

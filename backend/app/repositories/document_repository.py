@@ -1,9 +1,9 @@
 from __future__ import annotations
 """Data-access layer: every SQL query lives here."""
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue
+from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue, document_search_vector
 
 RESULT_FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency", "line_items", "uncertain_fields"]
 
@@ -66,7 +66,7 @@ class DocumentRepository:
 
     def keyword_search(self, q: str, limit: int) -> list[Document]:
         like = f"%{q}%"
-        ts = func.to_tsvector("english", Document.extracted_text).op("@@")(func.plainto_tsquery("english", q))
+        ts = document_search_vector.op("@@")(func.plainto_tsquery("english", q))
         stmt = (
             select(Document).outerjoin(ExtractedResult)
             .where(or_(ts, Document.filename.ilike(like), ExtractedResult.invoice_number.ilike(like),
@@ -79,3 +79,18 @@ class DocumentRepository:
         stmt = (select(Document).where(Document.embedding.is_not(None))
                 .order_by(Document.embedding.cosine_distance(vector)).limit(limit))
         return list(self.db.scalars(stmt))
+
+    def missing_embeddings(self, limit: int) -> list[tuple[str, str]]:
+        stmt = select(Document.id, Document.extracted_text).where(
+            Document.embedding.is_(None), Document.extracted_text != ""
+        ).order_by(Document.id).limit(limit)
+        return list(self.db.execute(stmt).tuples())
+
+    def backfill_embedding(self, document_id: str, extracted_text: str, vector: list[float]) -> None:
+        self.db.execute(
+            update(Document).where(
+                Document.id == document_id,
+                Document.extracted_text == extracted_text,
+                Document.embedding.is_(None),
+            ).values(embedding=vector, updated_at=Document.updated_at)
+        )

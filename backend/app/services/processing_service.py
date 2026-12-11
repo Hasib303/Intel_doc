@@ -25,7 +25,7 @@ class ProcessingService:
         try:
             self.repo.add_event(doc_id, "ingest", "Extracting text")
             text, pages = self.ingestion.extract(doc.file_path, doc.file_type)
-            self.repo.update(doc, extracted_text=text, page_count=pages, embedding=self.embedder.embed(text))
+            self.repo.update(doc, extracted_text=text, page_count=pages, embedding=self.embedder.embed_document(text))
             self.repo.add_event(doc_id, "extract", f"AI extraction ({pages} page/sheet units)")
             data = self.extractor.extract(text)
             self.repo.upsert_result(doc_id, data)

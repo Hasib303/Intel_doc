@@ -1,5 +1,7 @@
 from pydantic_settings import BaseSettings
 
+EMBEDDING_DIMENSION = 384
+
 
 class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/docintel"
@@ -8,7 +10,6 @@ class Settings(BaseSettings):
     allowed_extensions: tuple = ("pdf", "jpg", "jpeg", "png", "tif", "tiff", "xlsx", "xls", "csv")
     anthropic_api_key: str = ""
     llm_model: str = "claude-sonnet-5-5"
-    embedding_dim: int = 256
     ocr_min_chars_per_page: int = 20
     amount_tolerance: float = 0.01
     cors_origins: list[str] = ["http://localhost:5173"]

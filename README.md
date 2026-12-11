@@ -27,6 +27,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
 | Invoice extraction | Anthropic when configured, with a regex fallback |
+| Semantic search | FastEmbed with the English BGE Small v1.5 model and pgvector |
 
 ## Architecture
 
@@ -150,8 +151,6 @@ If you already have a PostgreSQL database with pgvector, set `DATABASE_URL` to i
 
 ### Run the backend locally
 
-**Known startup issue.** FastAPI can exit with a `REGCONFIG` error when it creates the schema on a fresh database. See [Known issues](#known-issues).
-
 Once PostgreSQL accepts connections, run these commands from the repository root. The backend defaults to `localhost:5432` with the Compose credentials.
 
 ```bash
@@ -163,6 +162,8 @@ python -m uvicorn app.main:app --reload
 ```
 
 Open [Swagger UI](http://localhost:8000/docs) once Uvicorn starts. With this working directory, the backend saves original files in `backend/uploads/`.
+
+The first embedding operation downloads the English BGE Small v1.5 model. Later runs use the cached model. Existing databases rebuild search embeddings from stored text at startup. Allow time for that first run, especially if the database already contains many documents.
 
 ### Run the frontend locally
 
@@ -186,6 +187,7 @@ The backend reads environment variables through [`backend/app/core/config.py`](b
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
 | `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
 | `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
+| `FASTEMBED_CACHE_PATH` | Sets the local model cache directory. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` in the base URL. |
 
@@ -203,6 +205,8 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
 
+Semantic search splits extracted text into overlapping passages, combines their embeddings into one vector per document, and ranks documents by cosine distance. The endpoint returns the same document summaries as keyword search.
+
 ## Where to make changes
 
 | Change | Start here |
@@ -213,7 +217,6 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 
 ## Known issues
 
-- **Fresh database startup.** SQLAlchemy fails to render the `english` text-search configuration while creating the [full-text index](backend/app/models/entities.py#L72). FastAPI exits during startup.
 - **Batch upload.** If a later file fails validation, the route can return an error and leave earlier files queued without a running task.
-- **Extraction and search.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts. The `semantic` mode ranks hashed word overlap.
+- **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
 - **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, durable jobs, authentication, rate limiting, migrations, automated API and OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.

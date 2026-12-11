@@ -2,10 +2,10 @@ import uuid
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func, literal_column
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.config import settings
+from app.core.config import EMBEDDING_DIMENSION
 from app.core.database import Base
 
 
@@ -24,7 +24,7 @@ class Document(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     extracted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    embedding = mapped_column(Vector(settings.embedding_dim), nullable=True)
+    embedding = mapped_column("semantic_embedding", Vector(EMBEDDING_DIMENSION), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -69,4 +69,6 @@ class ProcessingEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-Index("ix_documents_text_fts", func.to_tsvector("english", Document.extracted_text), postgresql_using="gin")
+document_search_vector = func.to_tsvector(literal_column("'english'::regconfig"), Document.extracted_text)
+document_search_index = Index("ix_documents_text_fts", document_search_vector, postgresql_using="gin")
+Document.__table__.append_constraint(document_search_index)
