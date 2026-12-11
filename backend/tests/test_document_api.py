@@ -1,10 +1,13 @@
+import json as jsonlib
 import os
 from pathlib import Path
 from uuid import uuid4
 
 import fitz
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import create_engine, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -34,7 +37,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(database, "engine", engine)
     monkeypatch.setattr(container, "SessionLocal", sessionmaker(bind=engine, autoflush=False, expire_on_commit=False))
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
-    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr(""))
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -196,3 +199,42 @@ def test_active_document_conflicts_and_unknown_document_returns_404(client, monk
     assert client.get(missing).status_code == 404
     assert client.post(f"{missing}/reprocess").status_code == 404
     assert client.patch(f"{missing}/result", json={"invoice_number": "INV-101"}).status_code == 404
+
+
+@pytest.mark.parametrize("gemini_reply", ["valid", "invalid", "unavailable"])
+def test_upload_extracts_with_gemini_and_falls_back(client, monkeypatch, gemini_reply):
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
+    calls = []
+
+    def gemini_post(url, *, headers, json, timeout):
+        calls.append(url)
+        assert headers["x-goog-api-key"] == "test-key"
+        assert "INV-77" in json["contents"][0]["parts"][0]["text"]
+        assert json["generationConfig"]["responseMimeType"] == "application/json"
+        request = httpx.Request("POST", url)
+        if gemini_reply == "unavailable":
+            return httpx.Response(503, request=request)
+        text = '{"total": "invalid"}' if gemini_reply == "invalid" else jsonlib.dumps({
+            "invoice_number": "GEMINI-77",
+            "subtotal": "100.00",
+            "tax": "10.00",
+            "total": "110.00",
+            "line_items": [{"description": "Widgets", "amount": "100.00"}],
+        })
+        return httpx.Response(200, request=request, json={
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}],
+        })
+
+    monkeypatch.setattr("app.llm_models.gemini.httpx.post", gemini_post)
+    csv = b"Invoice No: INV-77,Total: $110.00\nWidgets,110.00\n"
+    upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", csv, "text/csv")})
+    assert upload.status_code == 202, upload.text
+    document = client.get(f"{DOCUMENTS}/{upload.json()[0]['id']}").json()
+    assert len(calls) == 1
+    assert document["result"]["total"] == "110.00"
+    if gemini_reply == "valid":
+        assert document["result"]["invoice_number"] == "GEMINI-77"
+        assert document["result"]["line_items"][0]["amount"] == "100.00"
+    else:
+        assert document["result"]["invoice_number"] == "INV-77"
+        assert document["result"]["line_items"] == []
