@@ -1,15 +1,16 @@
 from __future__ import annotations
 """Data-access layer: every SQL query lives here."""
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, defer, lazyload
 
 from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue, document_search_vector
 
 RESULT_FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency", "line_items", "uncertain_fields"]
+NEWEST_FIRST = (Document.created_at.desc(), Document.id.desc())
 DOCUMENT_SUMMARIES = (
     select(Document)
     .options(defer(Document.extracted_text), lazyload(Document.issues), lazyload(Document.events))
-    .order_by(Document.created_at.desc(), Document.id.desc())
+    .order_by(*NEWEST_FIRST)
 )
 
 
@@ -62,6 +63,10 @@ class DocumentRepository:
 
     def keyword_search(self, q: str, limit: int) -> list[Document]:
         ts = document_search_vector.op("@@")(func.plainto_tsquery("english", q))
+        exact_match = or_(
+            func.lower(Document.filename) == func.lower(q),
+            func.lower(ExtractedResult.invoice_number) == func.lower(q),
+        )
         stmt = (
             DOCUMENT_SUMMARIES.outerjoin(ExtractedResult)
             .where(or_(
@@ -71,6 +76,8 @@ class DocumentRepository:
                 ExtractedResult.supplier_name.icontains(q, autoescape=True),
                 ExtractedResult.customer_name.icontains(q, autoescape=True),
             ))
+            .order_by(None)
+            .order_by(case((exact_match, 0), else_=1), *NEWEST_FIRST)
             .limit(limit)
         )
         return list(self.db.scalars(stmt))
