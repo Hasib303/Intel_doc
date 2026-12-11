@@ -9,7 +9,7 @@ async function req(path, opts) {
 export const api = {
   list: (status) => req(status ? `?status=${status}` : ""),
   get: (id) => req(`/${id}`),
-  search: (q, mode) => req(`/search?q=${encodeURIComponent(q)}&mode=${mode}`),
+  search: (q) => req(`/search?q=${encodeURIComponent(q)}`),
   upload: (files) => {
     const fd = new FormData();
     [...files].forEach((f) => fd.append("files", f));
