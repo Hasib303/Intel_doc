@@ -2,14 +2,20 @@ const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api/document
 
 async function req(path, opts) {
   const r = await fetch(BASE + path, opts);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) {
+    const { detail } = await r.json().catch(() => ({}));
+    const message = Array.isArray(detail)
+      ? detail.map(({ loc, msg }) => `${loc.slice(1).join(".")}: ${msg}`).join("; ")
+      : detail;
+    throw new Error(message || r.statusText || `Request failed (${r.status})`);
+  }
   return r.json();
 }
 
 export const api = {
-  list: (status) => req(status ? `?status=${status}` : ""),
-  get: (id) => req(`/${id}`),
-  search: (q) => req(`/search?q=${encodeURIComponent(q)}`),
+  list: (signal) => req("", { signal }),
+  get: (id, signal) => req(`/${id}`, { signal }),
+  search: (q, signal) => req(`/search?q=${encodeURIComponent(q)}`, { signal }),
   upload: (files) => {
     const fd = new FormData();
     [...files].forEach((f) => fd.append("files", f));
