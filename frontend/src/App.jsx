@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { Comparison } from "./Comparison.jsx";
 
@@ -134,15 +134,17 @@ function Detail({ id, onChanged }) {
 }
 
 export default function App() {
-  const [docs, setDocs] = useState([]);
   const [selected, setSelected] = useState(null);
   const [q, setQ] = useState("");
   const [view, setView] = useState({ query: "" });
-  const [listError, setListError] = useState("");
+  const [results, setResults] = useState(null);
   const [uploadError, setUploadError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
   const [comparisonDocs, setComparisonDocs] = useState([]);
+  const searchInput = useRef(null);
+  const currentResults = results?.view === view ? results : null;
+  const docs = currentResults?.rows ?? [];
 
   const refresh = () => setView((current) => ({ ...current }));
   useEffect(() => {
@@ -154,12 +156,15 @@ export default function App() {
           ? await api.search(view.query, controller.signal)
           : await api.list(controller.signal);
         if (controller.signal.aborted) return;
-        setDocs(rows);
-        setListError("");
+        setResults({ view, rows, error: "" });
         polling = rows.some(isProcessing);
       } catch (error) {
         if (controller.signal.aborted) return;
-        setListError(error.message);
+        setResults((previous) => ({
+          view,
+          rows: previous?.view === view ? previous.rows : [],
+          error: error.message,
+        }));
       }
       if (polling) timer = setTimeout(() => load(true), 3000);
     }
@@ -177,10 +182,11 @@ export default function App() {
     setUploading(true);
     try {
       const uploaded = await api.upload(input.files);
-      setDocs(uploaded);
+      const recent = { query: "" };
+      setResults({ view: recent, rows: uploaded, error: "" });
       setSelected(uploaded[0]?.id ?? null);
       setQ("");
-      setView({ query: "" });
+      setView(recent);
     } catch (error) {
       setUploadError(error.message);
     } finally {
@@ -190,7 +196,15 @@ export default function App() {
   };
   const onSearch = (event) => {
     event.preventDefault();
-    setView({ query: q.trim() });
+    const query = q.trim();
+    setQ(query);
+    setView({ query });
+  };
+
+  const clearSearch = () => {
+    setQ("");
+    if (view.query) setView({ query: "" });
+    searchInput.current?.focus();
   };
 
   const removeFromComparison = (id) => {
@@ -203,16 +217,33 @@ export default function App() {
         <h2>Document Intelligence</h2>
         <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv" onChange={onUpload} disabled={uploading} />
         {uploading && <p role="status">Uploading…</p>}
-        <form onSubmit={onSearch}>
-          <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <form className="search-form" role="search" onSubmit={onSearch}>
+          <input
+            ref={searchInput}
+            type="search"
+            aria-label="Search documents"
+            placeholder="Search documents…"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+          />
           <button type="submit">Search</button>
+          {(q || view.query) && <button type="button" onClick={clearSearch}>Clear</button>}
         </form>
         {uploadError && <p className="error" role="alert">{uploadError}</p>}
-        {listError && <p className="error" role="alert">{listError}</p>}
+        {currentResults?.error && <p className="error" role="alert">{currentResults.error}</p>}
+        {view.query && !currentResults?.error && (
+          <p className="search-status" role="status">
+            {!currentResults
+              ? `Searching for “${view.query}”…`
+              : docs.length
+                ? `Showing ${docs.length} ${docs.length === 1 ? "result" : "results"} for “${view.query}”.`
+                : `No documents found for “${view.query}”.`}
+          </p>
+        )}
         <button type="button" aria-pressed={compareMode} onClick={() => setCompareMode(!compareMode)}>
           {compareMode ? "Back to document review" : "Compare documents"}
         </button>
-        <ul className="list">
+        <ul className="list" aria-label={view.query ? "Search results" : "Recent documents"} aria-busy={!currentResults}>
           {docs.map((d) => {
             if (compareMode) {
               const checked = comparisonDocs.some((doc) => doc.id === d.id);
@@ -235,8 +266,10 @@ export default function App() {
               );
             }
             return (
-              <li key={d.id} onClick={() => setSelected(d.id)} className={selected === d.id ? "active" : ""}>
-                <span>{d.filename}</span><span className={`badge ${d.status}`}>{d.status}</span>
+              <li key={d.id} className={`document-option${selected === d.id ? " active" : ""}`}>
+                <button type="button" className="document-link" aria-current={selected === d.id ? "true" : undefined} onClick={() => setSelected(d.id)}>
+                  <span>{d.filename}</span><span className={`badge ${d.status}`}>{d.status}</span>
+                </button>
               </li>
             );
           })}
