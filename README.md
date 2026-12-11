@@ -150,7 +150,7 @@ If you already have a PostgreSQL database, set `DATABASE_URL` to its connection 
 
 ### Run the backend locally
 
-Once PostgreSQL accepts connections, run these commands from the repository root. The backend defaults to `localhost:5432` with the Compose credentials.
+Once PostgreSQL accepts connections, run these commands from the repository root. The backend defaults to `localhost:5432` with the Compose credentials. To set the connection explicitly, put `DATABASE_URL` in `backend/.env`.
 
 ```bash
 cd backend
@@ -176,7 +176,7 @@ Open the [web app](http://localhost:5173).
 
 ## Configuration
 
-The backend reads environment variables through [`backend/app/core/config.py`](backend/app/core/config.py). The frontend reads its API URL in [`frontend/src/api.js`](frontend/src/api.js).
+The backend loads settings from `backend/.env` and gives process environment variables precedence. The frontend reads its API URL in [`frontend/src/api.js`](frontend/src/api.js).
 
 | Variable | Default or behavior |
 | --- | --- |
