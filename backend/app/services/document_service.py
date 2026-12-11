@@ -1,9 +1,11 @@
 import hashlib
-import os
 import re
 import uuid
+from pathlib import Path
+from typing import BinaryIO
 
 from app.core.config import settings
+from app.models.entities import Document
 from app.repositories.document_repository import DocumentRepository
 from app.services.validation_service import ValidationService
 
@@ -21,21 +23,41 @@ class DocumentService:
     def __init__(self, repo: DocumentRepository, validator: ValidationService):
         self.repo, self.validator = repo, validator
 
-    def register_upload(self, filename: str, content: bytes):
-        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-        if ext not in settings.allowed_extensions:
-            raise DocumentError(f"Unsupported file type '.{ext}'", 415)
-        if len(content) > settings.max_upload_mb * 1024 * 1024:
-            raise DocumentError("File too large", 413)
-        if not content:
-            raise DocumentError("Empty file")
-        os.makedirs(settings.upload_dir, exist_ok=True)
-        path = os.path.join(settings.upload_dir, f"{uuid.uuid4().hex}.{ext}")  # never trust client filename for paths
-        with open(path, "wb") as f:
-            f.write(content)
-        safe_name = re.sub(r"[^\w.\- ]", "_", os.path.basename(filename))[:255]
-        return self.repo.create(filename=safe_name, file_type=ext, file_path=path,
-                                content_hash=hashlib.sha256(content).hexdigest(), status="queued")
+    def register_uploads(self, files: list[tuple[str, BinaryIO]]) -> list[Document]:
+        validated = []
+        for filename, content in files:
+            ext = Path(filename).suffix.removeprefix(".").lower()
+            if ext not in settings.allowed_extensions:
+                raise DocumentError(f"Unsupported file type '.{ext}'", 415)
+            size = content.seek(0, 2)
+            content.seek(0)
+            if size > settings.max_upload_mb * 1024 * 1024:
+                raise DocumentError("File too large", 413)
+            if size == 0:
+                raise DocumentError("Empty file")
+            safe_name = re.sub(r"[^\w.\- ]", "_", Path(filename).name)[:255]
+            validated.append((safe_name, ext, content))
+
+        upload_dir = Path(settings.upload_dir)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        paths = []
+        uploads = []
+        try:
+            for filename, ext, content in validated:
+                path = upload_dir / f"{uuid.uuid4().hex}.{ext}"
+                digest = hashlib.sha256()
+                with path.open("xb") as destination:
+                    paths.append(path)
+                    while chunk := content.read(1024 * 1024):
+                        digest.update(chunk)
+                        destination.write(chunk)
+                uploads.append(dict(filename=filename, file_type=ext, file_path=str(path),
+                                    content_hash=digest.hexdigest(), status="queued"))
+            return self.repo.create_many(uploads)
+        except Exception:
+            for path in paths:
+                path.unlink(missing_ok=True)
+            raise
 
     def get(self, doc_id: str):
         doc = self.repo.get(doc_id)

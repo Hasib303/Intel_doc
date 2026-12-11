@@ -17,11 +17,14 @@ class DocumentRepository:
     def __init__(self, db: Session):
         self.db = db
 
-    def create(self, **kw) -> Document:
-        doc = Document(**kw)
-        self.db.add(doc)
-        self.db.commit()
-        return doc
+    def transaction(self):
+        return self.db.begin()
+
+    def create_many(self, uploads: list[dict]) -> list[Document]:
+        docs = [Document(**upload) for upload in uploads]
+        with self.transaction():
+            self.db.add_all(docs)
+        return docs
 
     def get(self, doc_id: str) -> Document | None:
         return self.db.get(Document, doc_id)

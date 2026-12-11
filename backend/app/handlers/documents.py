@@ -16,15 +16,13 @@ def _http(e: DocumentError) -> HTTPException:
 
 
 @router.post("", response_model=list[DocumentSummary], status_code=202)
-async def upload(files: list[UploadFile], bg: BackgroundTasks, svc: DocumentService = Depends(get_document_service)):
-    docs = []
-    for f in files:
-        try:
-            doc = svc.register_upload(f.filename or "unnamed", await f.read())
-        except DocumentError as e:
-            raise _http(e)
+def upload(files: list[UploadFile], bg: BackgroundTasks, svc: DocumentService = Depends(get_document_service)):
+    try:
+        docs = svc.register_uploads([(file.filename or "unnamed", file.file) for file in files])
+    except DocumentError as e:
+        raise _http(e) from e
+    for doc in docs:
         bg.add_task(run_processing_job, doc.id)
-        docs.append(doc)
     return docs
 
 
