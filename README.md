@@ -25,6 +25,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | Frontend | React 18 and Vite |
 | Backend | Python 3.12, FastAPI, and Uvicorn |
 | Data access | SQLAlchemy 2.0 with psycopg2 and PostgreSQL 16 |
+| Background jobs | ARQ workers with local Redis |
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
 | Invoice extraction | Anthropic when configured, with a regex fallback |
@@ -35,45 +36,27 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 ### Layers
 
 ```text
-               ┌───────────────────────────────┐
-               │        React frontend         │
-               │     App.jsx calls api.js      │
-               └───────────────────────────────┘
-                               │
-                               ▼
-               ┌───────────────────────────────┐
-               │       FastAPI handlers        │
-               │     HTTP and API schemas      │
-               └───────────────────────────────┘
-                               │
-              ┌────────────────┴────────────────┐
-              ▼                                 ▼
- ┌─────────────────────────┐       ┌─────────────────────────┐
- │     DocumentService     │       │    ProcessingService    │
- │    Request workflow     │       │     Background job      │
- └─────────────────────────┘       └─────────────────────────┘
-              │                                 │
-              └────────────────┬────────────────┘
-                               │
-                               ▼
-               ┌───────────────────────────────┐
-               │      DocumentRepository       │
-               │ SQLAlchemy queries and writes │
-               └───────────────────────────────┘
-                               │
-                               ▼
-               ┌───────────────────────────────┐
-               │          PostgreSQL           │
-               │  Tables mapped by ORM models  │
-               └───────────────────────────────┘
+Vite → FastAPI
+       ├── PostgreSQL
+       ├── llama-server
+       ├── Qdrant
+       └── Redis
+           ├── Document worker
+           │   ├── PostgreSQL
+           │   └── Redis (queues indexing)
+           └── Knowledge worker
+               ├── PostgreSQL
+               ├── llama-server
+               └── Qdrant
 ```
 
 Both services use the same repository. `DocumentService` writes original files to the upload directory, and `ProcessingService` reads them through `IngestionService`.
 
 | Layer | What belongs there |
 | --- | --- |
-| [Handlers](backend/app/handlers/documents.py) | Routes under `/api/documents`, request inputs, HTTP responses, and background task scheduling. Handlers translate `DocumentError` into FastAPI errors with a `detail` field. |
+| [Handlers](backend/app/handlers/documents.py) | Routes under `/api/documents`, request inputs, HTTP responses, and Redis job submissions. Handlers translate `DocumentError` into FastAPI errors with a `detail` field. |
 | [Services](backend/app/services/) | `DocumentService` handles operations requested by users. `ProcessingService` coordinates the background job. Separate services handle file ingestion, invoice extraction, and validation rules. |
+| [Workers](backend/app/workers/) | Separate ARQ workers consume document and knowledge jobs. A job carries the document ID. |
 | [Processors](backend/app/processors/) | Format-specific readers. They return text and a page or sheet count to `IngestionService`. The PDF reader uses OCR when a page has too little digital text. |
 | [Repository](backend/app/repositories/document_repository.py) | Queries and writes for documents, results, issues, and history. It also implements duplicate lookup and keyword search. Each upload batch, correction, and requeue is saved in one transaction. |
 | [API schemas](backend/app/schemas/document.py) | Pydantic models define the HTTP payloads. `ResultUpdate` validates corrections. `DocumentSummary` and `DocumentDetail` define responses. |
@@ -82,9 +65,9 @@ Both services use the same repository. `DocumentService` writes original files t
 ### Request lifecycle
 
 1. `App.jsx` passes the selected files to `api.upload()`. The API client posts multipart form data to `POST /api/documents`.
-2. The upload handler calls `DocumentService.register_uploads()`. The service validates the batch before saving the files and creating the `queued` records. The handler schedules a background task for each accepted document and returns HTTP 202.
-3. `ProcessingService` marks the document `processing`, stores its text, and extracts invoice fields. It checks for duplicates, runs validation, and saves the result, issues, and processing events.
-4. The frontend polls the API while the document is queued or processing. The detail view shows the final status, invoice fields, issues, and history. Saving corrections calls the API to update the result and rerun validation.
+2. The upload handler calls `DocumentService.register_uploads()`. The service validates the batch before saving the files and creating the `queued` records. After PostgreSQL commits, the handler queues a job in Redis for each accepted document and returns HTTP 202.
+3. The document worker calls `ProcessingService`. It marks the document `processing`, stores its text, and extracts invoice fields. It checks for duplicates, runs validation, and saves the result, issues, and processing events.
+4. The document worker queues the result for indexing. The frontend polls the API while the document is queued or processing. The detail view shows the final status, invoice fields, issues, and history. Saving corrections calls the API to update the result and rerun validation.
 
 The final status is `completed` when validation finds no issues, `needs_review` when it finds issues, or `failed` when processing raises an error.
 
@@ -98,7 +81,7 @@ Search returns keyword matches first, followed by semantic matches ranked by the
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
 
-The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
+Each job opens its own database session. The workers also look for pending PostgreSQL records so they can recover uploads accepted during a Redis outage, resume interrupted document processing, and index older documents. PostgreSQL locks prevent concurrent processing of the same document. [Database setup](backend/app/core/database.py) creates missing tables and the full-text index.
 
 ### Data model
 
@@ -118,7 +101,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI entry point
-│   │   ├── knowledge_worker.py       # Background knowledge indexing
+│   │   ├── workers/                 # Document and knowledge ARQ workers
 │   │   ├── core/                     # Settings, dependency wiring, database setup
 │   │   ├── handlers/documents.py     # Document routes
 │   │   ├── services/
@@ -144,7 +127,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ## Getting started
 
-Run PostgreSQL and Qdrant in Docker Compose. Run llama-server, the API, the indexer, and Vite on the host.
+Run PostgreSQL and Qdrant in Docker Compose. Run Redis, llama-server, FastAPI, both ARQ workers, and Vite on the host.
 
 ### Start PostgreSQL and Qdrant
 
@@ -155,6 +138,15 @@ docker compose up -d --wait db qdrant
 ```
 
 PostgreSQL listens on `127.0.0.1:5432` and creates the `docintel` database on first start. Qdrant listens on `127.0.0.1:6333`. Compose persists data in the `pgdata` and `qdrant-data` volumes. If a port is already in use, set `POSTGRES_PORT` or `QDRANT_PORT` before starting Compose and use that port in the backend connection URL.
+
+### Start Redis
+
+Install Redis on the host. From the repository root, start it on loopback with append-only persistence.
+
+```bash
+mkdir -p .redis
+redis-server --bind 127.0.0.1 --port 6379 --dir "$PWD/.redis" --appendonly yes
+```
 
 ### Start llama-server
 
@@ -167,14 +159,16 @@ curl -fsS http://127.0.0.1:8080/health
 
 Run the health check in a separate terminal. If you already downloaded the GGUF, replace the `--hf-repo` and `--hf-file` options with `--model /path/to/embeddinggemma-2-UD-Q4_K_XL.gguf`.
 
-### Start the API, indexer, and frontend
+### Start the API, workers, and frontend
 
 Install Python 3.12 and Tesseract on the host. Set the following in `backend/.env` for the default Compose ports.
 
 ```dotenv
 DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/docintel
+REDIS_URL=redis://127.0.0.1:6379/0
 LLAMA_SERVER_URL=http://127.0.0.1:8080
 QDRANT_URL=http://127.0.0.1:6333
+ANTHROPIC_API_KEY=
 ```
 
 From `backend/`, install the dependencies and start FastAPI.
@@ -186,7 +180,14 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
 
-In a second terminal, activate the same virtual environment and run `python -m app.knowledge_worker` from `backend/`. The indexer runs in the background, so processed files can appear in keyword search before semantic search.
+From `backend/`, activate the same virtual environment in two more terminals. Run one worker command per terminal.
+
+```bash
+python -m arq app.workers.document_worker.WorkerSettings
+python -m arq app.workers.knowledge_worker.WorkerSettings
+```
+
+The document worker handles uploads and reprocessing. The knowledge worker updates Qdrant. A processed file can appear in keyword search while it waits for semantic indexing.
 
 With Node.js installed, run `npm ci` and `npm run dev` from `frontend/` in another terminal. Open [DocIntel](http://localhost:5173) or [Swagger UI](http://localhost:8000/docs).
 
@@ -197,6 +198,7 @@ The backend loads settings from `backend/.env` and gives process environment var
 | Variable | Default or behavior |
 | --- | --- |
 | `DATABASE_URL` | Defaults to `postgresql+psycopg2://postgres:postgres@localhost:5432/docintel`. |
+| `REDIS_URL` | Defaults to `redis://127.0.0.1:6379/0`. Use the same URL for FastAPI and both workers. |
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
 | `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
 | `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
@@ -231,7 +233,7 @@ Start the test databases in a separate Compose project from the repository root.
 POSTGRES_PORT=55433 QDRANT_PORT=56333 docker compose -p docintel-kb-workflow up -d --wait db qdrant
 ```
 
-Start the API and Vite as above, with the test API set to `DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:55433/docintel`, `QDRANT_URL=http://127.0.0.1:56333`, and `LLAMA_SERVER_URL=http://127.0.0.1:8080`. Leave llama-server and the indexer stopped. The workflow test starts both and uses a local copy of the GGUF.
+Start the API and Vite as above, with the API set to `DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:55433/docintel`, `QDRANT_URL=http://127.0.0.1:56333`, `LLAMA_SERVER_URL=http://127.0.0.1:8080`, and `REDIS_URL=redis://127.0.0.1:6380/0`. The test starts its own Redis, llama-server, and ARQ workers. Keep the test ports free and use a local copy of the GGUF.
 
 ```bash
 cd backend
@@ -241,7 +243,7 @@ cd ..
 POSTGRES_PORT=55433 QDRANT_PORT=56333 docker compose -p docintel-kb-workflow down
 ```
 
-The test uploads sample documents, checks retrieval and indexing, and restarts the dedicated Qdrant container. Use `--llama-server` if the native executable is outside `PATH`. Use `--api`, `--web`, and `--llama-port` if you use different local ports.
+The test checks job persistence across a Redis restart, recovery of interrupted processing, and search after llama-server and Qdrant restarts. Use `--llama-server` or `--redis-server` for executables outside `PATH`. Use `--api`, `--web`, `--redis-port`, or `--llama-port` for different local ports.
 
 ## Where to make changes
 
@@ -254,4 +256,4 @@ The test uploads sample documents, checks retrieval and indexing, and restarts t
 ## Known issues
 
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
-- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, durable document processing jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
