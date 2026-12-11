@@ -1,5 +1,8 @@
 """Handler layer: HTTP concerns only; delegates to services."""
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
+from pydantic import StringConstraints
 
 from app.core.container import get_document_service, run_processing_job
 from app.schemas.document import DocumentDetail, DocumentSummary, ResultUpdate
@@ -26,13 +29,15 @@ async def upload(files: list[UploadFile], bg: BackgroundTasks, svc: DocumentServ
 
 
 @router.get("", response_model=list[DocumentSummary])
-def list_documents(status: str | None = None, limit: int = Query(50, le=200), offset: int = 0,
+def list_documents(status: Literal["queued", "processing", "completed", "needs_review", "failed"] | None = None,
+                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                    svc: DocumentService = Depends(get_document_service)):
     return svc.list(status, limit, offset)
 
 
 @router.get("/search", response_model=list[DocumentSummary])
-def search(q: str = Query(min_length=1), limit: int = Query(20, le=100),
+def search(q: Annotated[str, Query(min_length=1), StringConstraints(strip_whitespace=True)],
+           limit: int = Query(20, ge=1, le=100),
            svc: DocumentService = Depends(get_document_service)):
     return svc.search(q, limit)
 
