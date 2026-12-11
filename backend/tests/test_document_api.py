@@ -182,3 +182,17 @@ def test_failed_document_can_be_reprocessed(client):
     assert [event["stage"] for event in updated["events"]] == [
         "ingest", "failed", "reprocess", "ingest", "extract", "done",
     ]
+
+
+def test_active_document_conflicts_and_unknown_document_returns_404(client, monkeypatch):
+    monkeypatch.setattr("app.handlers.documents.run_processing_job", lambda doc_id: None)
+    upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", CSV, "text/csv")})
+    path = f"{DOCUMENTS}/{upload.json()[0]['id']}"
+    assert client.get(path).json()["status"] == "queued"
+    assert client.post(f"{path}/reprocess").status_code == 409
+    assert client.patch(f"{path}/result", json={"invoice_number": "INV-101"}).status_code == 409
+
+    missing = f"{DOCUMENTS}/{uuid4()}"
+    assert client.get(missing).status_code == 404
+    assert client.post(f"{missing}/reprocess").status_code == 404
+    assert client.patch(f"{missing}/result", json={"invoice_number": "INV-101"}).status_code == 404
