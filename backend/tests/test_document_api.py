@@ -117,6 +117,23 @@ def test_upload_list_detail_search_and_correct(client):
         assert [item["id"] for item in client.get(f"{DOCUMENTS}/search", params={"q": query}).json()] == [first["id"]]
 
 
+def test_keyword_search_prefers_exact_invoice_number_and_filename(client):
+    for filename, invoice_number in (
+        ("INV-101.csv", "INV-101"),
+        ("bundle-INV-101.csv", "INV-101-B"),
+    ):
+        upload = client.post(DOCUMENTS, files=[("files", (filename, CSV, "text/csv"))])
+        assert upload.status_code == 202
+        document_id = upload.json()[0]["id"]
+        correction = client.patch(f"{DOCUMENTS}/{document_id}/result", json={"invoice_number": invoice_number})
+        assert correction.status_code == 200
+
+    for query in ("inv-101", "inv-101.csv"):
+        response = client.get(f"{DOCUMENTS}/search", params={"q": query, "limit": 1})
+        assert response.status_code == 200
+        assert [doc["filename"] for doc in response.json()] == ["INV-101.csv"]
+
+
 @pytest.mark.parametrize(("filename", "content", "status"), [
     ("invalid.txt", b"unsupported", 415),
     ("empty.csv", b"", 400),
