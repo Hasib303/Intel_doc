@@ -18,6 +18,7 @@ function Detail({ id, onChanged }) {
   }, [doc, load]);
 
   if (!doc) return <p>Loading…</p>;
+  const processing = ["queued", "processing"].includes(doc.status);
   const save = async () => {
     setErr("");
     const body = {};
@@ -50,7 +51,7 @@ function Detail({ id, onChanged }) {
           <tbody>{doc.result.line_items.map((l, k) => <tr key={k}><td>{l.description}</td><td>{l.quantity}</td><td>{l.unit_price}</td><td>{l.amount}</td></tr>)}</tbody></table>
       )}
       {err && <p className="error">{err}</p>}
-      <button onClick={save}>Save corrections</button>
+      <button onClick={save} disabled={processing}>Save corrections</button>
       <details><summary>History</summary>{doc.events.map((e, k) => <div key={k}>{e.created_at} · {e.stage}: {e.message}</div>)}</details>
       <details><summary>Extracted text</summary><pre>{doc.extracted_text}</pre></details>
     </div>
