@@ -17,27 +17,36 @@ class ProcessingService:
         self.repo, self.ingestion, self.extractor, self.validator = repo, ingestion, extractor, validator
 
     def process(self, doc_id: str) -> None:
-        doc = self.repo.get(doc_id)
-        if not doc:
-            return
-        self.repo.update(doc, status="processing", error=None)
+        with self.repo.transaction():
+            doc = self.repo.get(doc_id, for_update=True)
+            if doc is None or doc.status != "queued":
+                return
+            doc.status = "processing"
+            doc.error = None
+            self.repo.add_event(doc, "ingest", "Extracting text")
+
         try:
-            self.repo.add_event(doc_id, "ingest", "Extracting text")
             text, pages = self.ingestion.extract(doc.file_path, doc.file_type)
-            self.repo.update(doc, extracted_text=text, page_count=pages)
-            self.repo.add_event(doc_id, "extract", f"AI extraction ({pages} page/sheet units)")
+            with self.repo.transaction():
+                doc.extracted_text = text
+                doc.page_count = pages
+                self.repo.add_event(doc, "extract", f"AI extraction ({pages} page/sheet units)")
+
             data = self.extractor.extract(text)
-            self.repo.upsert_result(doc_id, data)
-            dups = self.repo.find_duplicate_ids(data.get("invoice_number"), data.get("supplier_name"), doc_id)
-            issues = self.validator.validate(data, dups)
-            self.repo.replace_issues(doc_id, issues)
-            status = "needs_review" if self.validator.needs_review(issues) else "completed"
-            self.repo.update(doc, status=status)
-            self.repo.add_event(doc_id, "done", f"Finished: {status} ({len(issues)} issues)")
-        except ProcessingError as e:
-            self.repo.update(doc, status="failed", error=str(e))
-            self.repo.add_event(doc_id, "failed", str(e))
-        except Exception as e:  # unexpected
-            log.exception("processing failed")
-            self.repo.update(doc, status="failed", error=f"Unexpected error: {e}")
-            self.repo.add_event(doc_id, "failed", str(e))
+            with self.repo.transaction():
+                duplicates = self.repo.find_duplicate_ids(data.get("invoice_number"), data.get("supplier_name"), doc_id)
+                issues = self.validator.validate(data, duplicates)
+                self.repo.upsert_result(doc, data)
+                self.repo.replace_issues(doc, issues)
+                doc.status = "needs_review" if self.validator.needs_review(issues) else "completed"
+                self.repo.add_event(doc, "done", f"Finished: {doc.status} ({len(issues)} issues)")
+        except Exception as exc:
+            if isinstance(exc, ProcessingError):
+                message = str(exc)
+            else:
+                log.exception("Processing failed for document %s", doc_id)
+                message = "Unexpected error while processing the document"
+            with self.repo.transaction():
+                doc.status = "failed"
+                doc.error = message
+                self.repo.add_event(doc, "failed", message)

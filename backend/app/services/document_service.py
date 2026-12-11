@@ -59,8 +59,8 @@ class DocumentService:
                 path.unlink(missing_ok=True)
             raise
 
-    def get(self, doc_id: str):
-        doc = self.repo.get(doc_id)
+    def get(self, doc_id: str, *, for_update: bool = False) -> Document:
+        doc = self.repo.get(doc_id, for_update=for_update)
         if not doc:
             raise DocumentError("Document not found", 404)
         return doc
@@ -69,28 +69,41 @@ class DocumentService:
         return self.repo.list(status, limit, offset)
 
     def correct(self, doc_id: str, changes: dict):
-        doc = self.get(doc_id)
-        merged = {**self._current(doc), **changes, "uncertain_fields": []}
-        res = self.repo.upsert_result(doc_id, merged, corrected=True)
-        data = self._current(doc, res)
-        issues = self.validator.validate(data, self.repo.find_duplicate_ids(res.invoice_number, res.supplier_name, doc_id))
-        self.repo.replace_issues(doc_id, issues)
-        self.repo.update(doc, status="needs_review" if issues else "completed")
-        self.repo.add_event(doc_id, "correction", f"Manual correction of: {', '.join(changes)}")
+        if not changes:
+            raise DocumentError("Provide at least one field to correct", 422)
+        with self.repo.transaction():
+            doc = self.get(doc_id, for_update=True)
+            if doc.status in ("processing", "queued"):
+                raise DocumentError("Document is still being processed", 409)
+            current = self._current(doc)
+            merged = {**current, **changes}
+            merged["line_items"] = merged.get("line_items") or []
+            merged["uncertain_fields"] = [
+                field for field in current.get("uncertain_fields") or [] if field not in changes
+            ]
+            duplicates = self.repo.find_duplicate_ids(merged.get("invoice_number"), merged.get("supplier_name"), doc.id)
+            issues = self.validator.validate(merged, duplicates)
+            self.repo.upsert_result(doc, merged, corrected=True)
+            self.repo.replace_issues(doc, issues)
+            doc.status = "needs_review" if self.validator.needs_review(issues) else "completed"
+            doc.error = None
+            self.repo.add_event(doc, "correction", f"Manual correction of: {', '.join(changes)}")
         return doc
 
     def prepare_reprocess(self, doc_id: str):
-        doc = self.get(doc_id)
-        if doc.status in ("processing", "queued"):
-            raise DocumentError("Document is already being processed", 409)
-        self.repo.update(doc, status="queued", error=None)
-        self.repo.add_event(doc_id, "reprocess", "Reprocessing requested")
+        with self.repo.transaction():
+            doc = self.get(doc_id, for_update=True)
+            if doc.status in ("processing", "queued"):
+                raise DocumentError("Document is already being processed", 409)
+            doc.status = "queued"
+            doc.error = None
+            self.repo.add_event(doc, "reprocess", "Reprocessing requested")
         return doc
 
     def search(self, q: str, limit: int):
         return self.repo.keyword_search(q, limit)
 
     @staticmethod
-    def _current(doc, res=None) -> dict:
-        r = res or doc.result
+    def _current(doc: Document) -> dict:
+        r = doc.result
         return {k: getattr(r, k) for k in RESULT_KEYS} if r else {}
