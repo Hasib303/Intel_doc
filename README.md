@@ -114,7 +114,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ```text
 .
-├── docker-compose.yml                # Self-hosted Qdrant
+├── docker-compose.yml                # Local PostgreSQL and self-hosted Qdrant
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI entry point
@@ -144,17 +144,17 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ## Getting started
 
-Run PostgreSQL, llama-server, the API, the indexer, and Vite on the host. Use Docker Compose for Qdrant.
+Run PostgreSQL and Qdrant in Docker Compose. Run llama-server, the API, the indexer, and Vite on the host.
 
 ### Start PostgreSQL and Qdrant
 
-Start your local PostgreSQL server and create a database with `createdb docintel`, or use an existing DocIntel database. From the repository root, start Qdrant.
+Start PostgreSQL and Qdrant from the repository root.
 
 ```bash
-docker compose up -d qdrant
+docker compose up -d --wait db qdrant
 ```
 
-Qdrant listens on `127.0.0.1:6333` and stores vectors in the `qdrant-data` volume. Set `QDRANT_PORT` before starting Compose to change the host port.
+PostgreSQL listens on `127.0.0.1:5432` and creates the `docintel` database on first start. Qdrant listens on `127.0.0.1:6333`. Compose persists data in the `pgdata` and `qdrant-data` volumes. If a port is already in use, set `POSTGRES_PORT` or `QDRANT_PORT` before starting Compose and use that port in the backend connection URL.
 
 ### Start llama-server
 
@@ -169,10 +169,10 @@ Run the health check in a separate terminal. If you already downloaded the GGUF,
 
 ### Start the API, indexer, and frontend
 
-Install Python 3.12 and Tesseract on the host. Set the following in `backend/.env`. Use the database URL for your local PostgreSQL server. The example uses your current OS user and a Unix socket.
+Install Python 3.12 and Tesseract on the host. Set the following in `backend/.env` for the default Compose ports.
 
 ```dotenv
-DATABASE_URL=postgresql+psycopg2:///docintel
+DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/docintel
 LLAMA_SERVER_URL=http://127.0.0.1:8080
 QDRANT_URL=http://127.0.0.1:6333
 ```
@@ -225,17 +225,20 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 
 Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
 
-Use a separate PostgreSQL database and Qdrant project for the workflow test. Start the API and Vite with the test database and Qdrant URL. The workflow test starts and stops its own native llama-server and indexer, so leave both processes stopped before running it. The GGUF must be available as a local file.
-
-Set `QDRANT_URL=http://127.0.0.1:56333` and `LLAMA_SERVER_URL=http://127.0.0.1:8080` for the test API. Use the same `DATABASE_URL` for the API and workflow test. Then run the test from the repository root.
+Start the test databases in a separate Compose project from the repository root.
 
 ```bash
-QDRANT_PORT=56333 docker compose -p docintel-kb-workflow up -d qdrant
+POSTGRES_PORT=55433 QDRANT_PORT=56333 docker compose -p docintel-kb-workflow up -d --wait db qdrant
+```
+
+Start the API and Vite as above, with the test API set to `DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:55433/docintel`, `QDRANT_URL=http://127.0.0.1:56333`, and `LLAMA_SERVER_URL=http://127.0.0.1:8080`. Leave llama-server and the indexer stopped. The workflow test starts both and uses a local copy of the GGUF.
+
+```bash
 cd backend
 source .venv/bin/activate
-python -m tests.workflow_knowledge --project docintel-kb-workflow --qdrant http://127.0.0.1:56333 --model /path/to/embeddinggemma-2-UD-Q4_K_XL.gguf
+DATABASE_URL=postgresql+psycopg2://postgres:postgres@127.0.0.1:55433/docintel python -m tests.workflow_knowledge --project docintel-kb-workflow --qdrant http://127.0.0.1:56333 --model /path/to/embeddinggemma-2-UD-Q4_K_XL.gguf
 cd ..
-QDRANT_PORT=56333 docker compose -p docintel-kb-workflow down
+POSTGRES_PORT=55433 QDRANT_PORT=56333 docker compose -p docintel-kb-workflow down
 ```
 
 The test uploads sample documents, checks retrieval and indexing, and restarts the dedicated Qdrant container. Use `--llama-server` if the native executable is outside `PATH`. Use `--api`, `--web`, and `--llama-port` if you use different local ports.

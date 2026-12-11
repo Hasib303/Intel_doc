@@ -1,4 +1,19 @@
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: docintel
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d docintel"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   qdrant:
     image: qdrant/qdrant:v1.17.1
     ports:
@@ -7,4 +22,5 @@ services:
       - qdrant-data:/qdrant/storage
 
 volumes:
+  pgdata:
   qdrant-data:
