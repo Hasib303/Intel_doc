@@ -1,11 +1,16 @@
 from __future__ import annotations
 """Data-access layer: every SQL query lives here."""
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer, lazyload
 
 from app.models.entities import Document, ExtractedResult, ProcessingEvent, ValidationIssue, document_search_vector
 
 RESULT_FIELDS = ["invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency", "line_items", "uncertain_fields"]
+DOCUMENT_SUMMARIES = (
+    select(Document)
+    .options(defer(Document.extracted_text), lazyload(Document.issues), lazyload(Document.events))
+    .order_by(Document.created_at.desc(), Document.id.desc())
+)
 
 
 class DocumentRepository:
@@ -22,7 +27,7 @@ class DocumentRepository:
         return self.db.get(Document, doc_id)
 
     def list(self, status: str | None, limit: int, offset: int) -> list[Document]:
-        stmt = select(Document).order_by(Document.created_at.desc()).limit(limit).offset(offset)
+        stmt = DOCUMENT_SUMMARIES.limit(limit).offset(offset)
         if status:
             stmt = stmt.where(Document.status == status)
         return list(self.db.scalars(stmt))
@@ -68,7 +73,7 @@ class DocumentRepository:
         like = f"%{q}%"
         ts = document_search_vector.op("@@")(func.plainto_tsquery("english", q))
         stmt = (
-            select(Document).outerjoin(ExtractedResult)
+            DOCUMENT_SUMMARIES.outerjoin(ExtractedResult)
             .where(or_(ts, Document.filename.ilike(like), ExtractedResult.invoice_number.ilike(like),
                        ExtractedResult.supplier_name.ilike(like), ExtractedResult.customer_name.ilike(like)))
             .limit(limit)
