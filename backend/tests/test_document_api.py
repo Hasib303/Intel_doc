@@ -1,9 +1,11 @@
 import os
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, update
+from sqlalchemy import create_engine, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -112,3 +114,31 @@ def test_upload_list_detail_search_and_correct(client):
     assert updated["events"][-1]["stage"] == "correction"
     for query in ("INV-101", "Acme Components", "Example Industries"):
         assert [item["id"] for item in client.get(f"{DOCUMENTS}/search", params={"q": query}).json()] == [first["id"]]
+
+
+@pytest.mark.parametrize(("filename", "content", "status"), [
+    ("invalid.txt", b"unsupported", 415),
+    ("empty.csv", b"", 400),
+    ("large.csv", b"x" * (1024 * 1024 + 1), 413),
+])
+def test_invalid_batch_has_no_side_effects(client, monkeypatch, filename, content, status):
+    monkeypatch.setattr(settings, "max_upload_mb", 1)
+    response = client.post(DOCUMENTS, files=[
+        ("files", ("invoice.csv", CSV, "text/csv")),
+        ("files", (filename, content, "application/octet-stream")),
+    ])
+    assert response.status_code == status
+    assert client.get(DOCUMENTS).json() == []
+    assert list(Path(settings.upload_dir).glob("*")) == []
+
+
+def test_failed_registration_removes_saved_files(client):
+    with database.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE documents ADD CHECK (filename <> 'rejected.csv')"))
+    with pytest.raises(IntegrityError):
+        client.post(DOCUMENTS, files=[
+            ("files", ("invoice.csv", CSV, "text/csv")),
+            ("files", ("rejected.csv", CSV, "text/csv")),
+        ])
+    assert client.get(DOCUMENTS).json() == []
+    assert list(Path(settings.upload_dir).glob("*")) == []
