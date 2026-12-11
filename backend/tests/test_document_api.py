@@ -238,3 +238,76 @@ def test_upload_extracts_with_gemini_and_falls_back(client, monkeypatch, gemini_
     else:
         assert document["result"]["invoice_number"] == "INV-77"
         assert document["result"]["line_items"] == []
+
+
+@pytest.mark.parametrize("ids", [["one"], ["one", "one"], ["one", " "]])
+def test_comparison_requires_distinct_nonempty_document_ids(ids):
+    response = TestClient(app).post(f"{DOCUMENTS}/compare", json={"document_ids": ids})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("fixture_index", [0, 1])
+def test_compare_documents_uses_all_pages_or_rows(client, monkeypatch, fixture_index):
+    fixtures = Path(__file__).resolve().parents[1] / "testing_files"
+    cases = jsonlib.loads((fixtures / "cases.json").read_text())
+    case = cases["reconciliation"][fixture_index]
+    paths = [case["left"], case["right"]]
+    upload = client.post(DOCUMENTS, files=[
+        ("files", (Path(path).name, (fixtures / path).read_bytes())) for path in paths
+    ])
+    assert upload.status_code == 202, upload.text
+    ids = [document["id"] for document in upload.json()]
+    markdown = "## Comparison\n\nRCN-8202 has different tax and total amounts."
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("test-key"))
+    prompts = []
+
+    def gemini_post(url, *, headers, json, timeout):
+        assert url.endswith(f"/models/{settings.gemini_model}:generateContent")
+        assert headers["x-goog-api-key"] == "test-key"
+        prompts.append(json)
+        payload = jsonlib.loads(json["contents"][0]["parts"][0]["text"])
+        if len(prompts) == 1:
+            assert json["generationConfig"]["responseMimeType"] == "application/json"
+            assert [entry["document_id"] for entry in payload["documents"]] == ids
+            assert "--- page 5 ---" in payload["documents"][0]["text"]
+            assert "RCN-8206" in payload["documents"][1]["text"]
+            expected_marker = "--- page 6 ---" if fixture_index == 0 else "--- sheet: Invoices ---"
+            assert expected_marker in payload["documents"][1]["text"]
+            entries = []
+            for doc_id, path in zip(ids, paths, strict=True):
+                records = []
+                for invoice in cases["documents"][path]["invoices"]:
+                    record = dict(invoice)
+                    source = record.pop("source")
+                    location = f"Page {source['page']}" if "page" in source else f"{source['sheet']}, row {source['row']}"
+                    records.append({**record, "location": location})
+                entries.append({"document_id": doc_id, "invoices": records})
+            result = jsonlib.dumps({"documents": entries})
+        else:
+            assert [group["invoice_number"] for group in payload["differences"]] == ["RCN-8202", "RCN-8203"]
+            result = markdown
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": result}]}}],
+        })
+
+    monkeypatch.setattr("app.llm_models.gemini.httpx.post", gemini_post)
+    response = client.post(f"{DOCUMENTS}/compare", json={"document_ids": ids})
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert len(prompts) == 2
+    assert report["report_markdown"] == markdown
+    assert [group["invoice_number"] for group in report["matches"]] == ["RCN-8201"]
+    assert {group["invoice_number"]: group["differing_fields"] for group in report["differences"]} == {
+        "RCN-8202": ["tax", "total"],
+        "RCN-8203": ["currency"],
+    }
+    assert {group["invoice_number"]: group["missing_document_ids"] for group in report["missing_records"]} == {
+        "RCN-8205": [ids[1]],
+        "RCN-8206": [ids[0]],
+    }
+    [ambiguous] = report["ambiguous_records"]
+    assert ambiguous["invoice_number"] == "RCN-8204"
+    assert [record["document_id"] for record in ambiguous["records"]] == [ids[0], ids[1], ids[1]]
+    if fixture_index == 1:
+        assert ambiguous["records"][2]["location"] == "Invoices, row 6"
+    assert not report["unkeyed_records"]
