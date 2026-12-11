@@ -74,14 +74,14 @@ Both services use the same repository. `DocumentService` writes original files t
 | [Handlers](backend/app/handlers/documents.py) | Routes under `/api/documents`, request inputs, HTTP responses, and background task scheduling. Handlers translate `DocumentError` into FastAPI errors with a `detail` field. |
 | [Services](backend/app/services/) | `DocumentService` handles operations requested by users. `ProcessingService` coordinates the background job. Separate services handle file ingestion, invoice extraction, and validation rules. |
 | [Processors](backend/app/processors/) | Format-specific readers. They return text and a page or sheet count to `IngestionService`. The PDF reader uses OCR when a page has too little digital text. |
-| [Repository](backend/app/repositories/document_repository.py) | Queries and writes for documents, results, issues, and history. It also implements duplicate lookup and keyword search. Write methods commit individually. |
+| [Repository](backend/app/repositories/document_repository.py) | Queries and writes for documents, results, issues, and history. It also implements duplicate lookup and keyword search. Each upload batch, correction, and requeue is saved in one transaction. |
 | [API schemas](backend/app/schemas/document.py) | Pydantic models define the HTTP payloads. `ResultUpdate` validates corrections. `DocumentSummary` and `DocumentDetail` define responses. |
 | [Database models](backend/app/models/entities.py) | SQLAlchemy models map documents, invoice results, validation issues, and processing events to PostgreSQL tables. |
 
 ### Request lifecycle
 
 1. `App.jsx` passes the selected files to `api.upload()`. The API client posts multipart form data to `POST /api/documents`.
-2. The upload handler calls `DocumentService.register_upload()` for each file. The service checks the file, saves it to disk, and creates a `queued` record. The handler schedules a background task for each document ID and returns HTTP 202.
+2. The upload handler calls `DocumentService.register_uploads()`. The service validates the batch before saving the files and creating the `queued` records. The handler schedules a background task for each accepted document and returns HTTP 202.
 3. `ProcessingService` marks the document `processing`, stores its text, and extracts invoice fields. It checks for duplicates, runs validation, and saves the result, issues, and processing events.
 4. The frontend polls the API while the document is queued or processing. The detail view shows the final status, invoice fields, issues, and history. Saving corrections calls the API to update the result and rerun validation.
 
@@ -194,12 +194,14 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | Method and path | Purpose |
 | --- | --- |
 | `GET /health` | Check whether the API is responding. |
-| `POST /api/documents` | Upload files using the multipart field `files`. Returns one summary per accepted document. |
-| `GET /api/documents` | List documents. Supports `status`, `limit`, and `offset`. |
+| `POST /api/documents` | Upload files using the multipart field `files`. A supported, nonempty batch returns HTTP 202 and one summary per document. |
+| `GET /api/documents` | List documents. Supports `status`, `limit` from 1 to 200, and nonnegative `offset`. |
 | `GET /api/documents/{id}` | Get the status, extracted text, invoice result, validation issues, and events. |
-| `GET /api/documents/search` | Search extracted text, filenames, invoice numbers, and supplier or customer names with `q`. Supports `limit`. |
-| `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. |
+| `GET /api/documents/search` | Search extracted text, filenames, invoice numbers, and supplier or customer names with `q`. Supports `limit` from 1 to 100. |
+| `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. Returns HTTP 409 while the document is queued or processing. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
+
+Run `python -m pytest -q` from `backend/`. Set `TEST_DATABASE_URL` to a PostgreSQL connection URL to include the API integration tests. Each test creates and drops its own schema.
 
 ## Where to make changes
 
@@ -211,6 +213,5 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 
 ## Known issues
 
-- **Batch upload.** If a later file fails validation, the route can return an error and leave earlier files queued without a running task.
 - **Extraction.** Each file has one invoice result. Large files containing multiple invoices need segmentation. The fallback leaves line items empty and can misread invoice numbers or signed amounts.
-- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, durable jobs, authentication, rate limiting, migrations, automated API and OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
+- **Pending work.** PDF-to-PDF and PDF-to-Excel reconciliation, semantic search, durable jobs, authentication, rate limiting, migrations, automated OCR coverage, a recorded walkthrough, and an AI-assistance disclosure.
