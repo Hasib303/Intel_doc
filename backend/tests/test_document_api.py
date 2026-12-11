@@ -12,15 +12,26 @@ from sqlalchemy import create_engine, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
+from starlette.concurrency import run_in_threadpool
 
 from app.core import container, database
 from app.core.config import settings
 from app.main import app
 from app.models.entities import ExtractedResult
+from app.workers.document_worker import _process_document
 
 
 DOCUMENTS = "/api/documents"
 CSV = b"Description,Quantity,Unit price,Amount\nHydraulic couplings,2,5,10\n"
+
+
+class InlineJobs:
+    async def process(self, *doc_ids):
+        for doc_id in doc_ids:
+            await run_in_threadpool(_process_document, doc_id)
+
+    async def index(self, *doc_ids):
+        pass
 
 
 @pytest.fixture
@@ -38,6 +49,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(container, "SessionLocal", sessionmaker(bind=engine, autoflush=False, expire_on_commit=False))
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
     monkeypatch.setattr(settings, "gemini_api_key", SecretStr(""))
+    monkeypatch.setitem(app.dependency_overrides, container.get_job_queue, InlineJobs)
     try:
         with TestClient(app) as test_client:
             yield test_client
@@ -120,6 +132,23 @@ def test_upload_list_detail_search_and_correct(client):
         assert [item["id"] for item in client.get(f"{DOCUMENTS}/search", params={"q": query}).json()] == [first["id"]]
 
 
+def test_keyword_search_prefers_exact_invoice_number_and_filename(client):
+    for filename, invoice_number in (
+        ("INV-101.csv", "INV-101"),
+        ("bundle-INV-101.csv", "INV-101-B"),
+    ):
+        upload = client.post(DOCUMENTS, files=[("files", (filename, CSV, "text/csv"))])
+        assert upload.status_code == 202
+        document_id = upload.json()[0]["id"]
+        correction = client.patch(f"{DOCUMENTS}/{document_id}/result", json={"invoice_number": invoice_number})
+        assert correction.status_code == 200
+
+    for query in ("inv-101", "inv-101.csv"):
+        response = client.get(f"{DOCUMENTS}/search", params={"q": query, "limit": 1})
+        assert response.status_code == 200
+        assert [doc["filename"] for doc in response.json()] == ["INV-101.csv"]
+
+
 @pytest.mark.parametrize(("filename", "content", "status"), [
     ("invalid.txt", b"unsupported", 415),
     ("empty.csv", b"", 400),
@@ -188,7 +217,10 @@ def test_failed_document_can_be_reprocessed(client):
 
 
 def test_active_document_conflicts_and_unknown_document_returns_404(client, monkeypatch):
-    monkeypatch.setattr("app.handlers.documents.run_processing_job", lambda doc_id: None)
+    async def leave_queued(self, *doc_ids):
+        pass
+
+    monkeypatch.setattr(InlineJobs, "process", leave_queued)
     upload = client.post(DOCUMENTS, files={"files": ("invoice.csv", CSV, "text/csv")})
     path = f"{DOCUMENTS}/{upload.json()[0]['id']}"
     assert client.get(path).json()["status"] == "queued"
@@ -311,3 +343,16 @@ def test_compare_documents_uses_all_pages_or_rows(client, monkeypatch, fixture_i
     if fixture_index == 1:
         assert ambiguous["records"][2]["location"] == "Invoices, row 6"
     assert not report["unkeyed_records"]
+    assert [doc["id"] for doc in report["documents"]] == ids
+    rows = {row["invoice_number"]: row for row in report["records"]}
+    assert rows["RCN-8201"]["status"] == "match"
+    assert rows["RCN-8202"]["status"] == "different"
+    tax = next(field for field in rows["RCN-8202"]["fields"] if field["field"] == "tax")
+    assert tax["values"] == {ids[0]: "8.9", ids[1]: "10"}
+    assert tax["differs"]
+    assert rows["RCN-8205"]["status"] == "missing"
+    assert rows["RCN-8205"]["missing_document_ids"] == [ids[1]]
+    assert rows["RCN-8204"]["status"] == "incomplete"
+    assert len(rows["RCN-8204"]["sources"]) == 2
+    assert ";" in rows["RCN-8204"]["sources"][1]["location"]
+    assert any("RCN-8204" in note for note in report["notes"])

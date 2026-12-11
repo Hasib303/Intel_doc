@@ -1,7 +1,7 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field, field_validator
 
 from app.schemas.document import LineItem
 
@@ -46,6 +46,11 @@ class ComparedDocument(BaseModel):
     document_id: str
     filename: str
 
+    @computed_field
+    @property
+    def id(self) -> str:
+        return self.document_id
+
 
 class ComparedInvoice(InvoiceRecord):
     document_id: str
@@ -73,5 +78,27 @@ class ComparisonFindings(BaseModel):
     unkeyed_records: list[ComparedInvoice] = Field(default_factory=list)
 
 
+class ComparisonSource(BaseModel):
+    document_id: str
+    location: str
+
+
+class ComparisonField(BaseModel):
+    field: str
+    values: dict[str, str | None]
+    differs: bool
+    incomplete: bool
+
+
+class ComparisonRecord(BaseModel):
+    invoice_number: str | None
+    status: Literal["match", "different", "missing", "incomplete", "unidentified"]
+    sources: list[ComparisonSource]
+    missing_document_ids: list[str]
+    fields: list[ComparisonField]
+
+
 class CompareDocumentsResponse(ComparisonFindings):
+    notes: list[str]
+    records: list[ComparisonRecord]
     report_markdown: str
