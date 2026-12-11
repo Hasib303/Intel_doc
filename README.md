@@ -23,11 +23,11 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
 | --- | --- |
 | Frontend | React 18 and Vite |
 | Backend | Python 3.12, FastAPI, and Uvicorn |
-| Data access | SQLAlchemy 2.0 with psycopg2 and PostgreSQL 16 with pgvector |
+| Data access | SQLAlchemy 2.0 with psycopg2 and PostgreSQL 16 |
 | API schemas | Pydantic v2 |
 | File readers | PyMuPDF for PDFs, Tesseract and Pillow for OCR, pandas with openpyxl and xlrd for spreadsheets |
 | Invoice extraction | Anthropic when configured, with a regex fallback |
-| Semantic search | FastEmbed with the English BGE Small v1.5 model and pgvector |
+| Search | PostgreSQL full-text search |
 
 ## Architecture
 
@@ -62,7 +62,7 @@ DocIntel extracts invoice data from PDFs, images, Excel workbooks, and CSV files
                                │
                                ▼
                ┌───────────────────────────────┐
-               │     PostgreSQL + pgvector     │
+               │          PostgreSQL           │
                │  Tables mapped by ORM models  │
                └───────────────────────────────┘
 ```
@@ -72,9 +72,9 @@ Both services use the same repository. `DocumentService` writes original files t
 | Layer | What belongs there |
 | --- | --- |
 | [Handlers](backend/app/handlers/documents.py) | Routes under `/api/documents`, request inputs, HTTP responses, and background task scheduling. Handlers translate `DocumentError` into FastAPI errors with a `detail` field. |
-| [Services](backend/app/services/) | `DocumentService` handles operations requested by users. `ProcessingService` coordinates the background job. Separate services handle file ingestion, invoice extraction, embeddings, and validation rules. |
+| [Services](backend/app/services/) | `DocumentService` handles operations requested by users. `ProcessingService` coordinates the background job. Separate services handle file ingestion, invoice extraction, and validation rules. |
 | [Processors](backend/app/processors/) | Format-specific readers. They return text and a page or sheet count to `IngestionService`. The PDF reader uses OCR when a page has too little digital text. |
-| [Repository](backend/app/repositories/document_repository.py) | Queries and writes for documents, results, issues, and history. It also implements duplicate lookup, full-text search, and vector similarity search. Write methods commit individually. |
+| [Repository](backend/app/repositories/document_repository.py) | Queries and writes for documents, results, issues, and history. It also implements duplicate lookup and keyword search. Write methods commit individually. |
 | [API schemas](backend/app/schemas/document.py) | Pydantic models define the HTTP payloads. `ResultUpdate` validates corrections. `DocumentSummary` and `DocumentDetail` define responses. |
 | [Database models](backend/app/models/entities.py) | SQLAlchemy models map documents, invoice results, validation issues, and processing events to PostgreSQL tables. |
 
@@ -82,7 +82,7 @@ Both services use the same repository. `DocumentService` writes original files t
 
 1. `App.jsx` passes the selected files to `api.upload()`. The API client posts multipart form data to `POST /api/documents`.
 2. The upload handler calls `DocumentService.register_upload()` for each file. The service checks the file, saves it to disk, and creates a `queued` record. The handler schedules a background task for each document ID and returns HTTP 202.
-3. `ProcessingService` marks the document `processing`, extracts and stores the text and its embedding, then extracts invoice fields. It checks for duplicates, runs validation, and saves the result, issues, and processing events.
+3. `ProcessingService` marks the document `processing`, stores its text, and extracts invoice fields. It checks for duplicates, runs validation, and saves the result, issues, and processing events.
 4. The frontend polls the API while the document is queued or processing. The detail view shows the final status, invoice fields, issues, and history. Saving corrections calls the API to update the result and rerun validation.
 
 The final status is `completed` when validation finds no issues, `needs_review` when it finds issues, or `failed` when processing raises an error.
@@ -91,13 +91,13 @@ The final status is `completed` when validation finds no issues, `needs_review` 
 
 [FastAPI's `Depends` providers](backend/app/core/container.py) open a database session for the request, pass it to `DocumentRepository`, and inject `DocumentService` into the handler. The session closes when the request dependency finishes.
 
-The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app enables pgvector and creates missing tables.
+The background entry point, `run_processing_job(document_id)`, creates its own session and builds `ProcessingService`. The job runs in the API process. [Database setup](backend/app/core/database.py) creates the engine and session factory. At startup, the app creates missing tables and ensures the full-text index exists.
 
 ### Data model
 
 | Table | Relationship and contents |
 | --- | --- |
-| `documents` | One row per upload. Stores the original file path, metadata, status, page count, extracted text, and embedding. |
+| `documents` | One row per upload. Stores the original file path, metadata, status, page count, and extracted text. |
 | `extracted_results` | At most one row per document. Stores invoice fields, line items as JSON, uncertain fields, and the manual-correction flag. |
 | `validation_issues` | Zero or more rows per document. Stores the field, severity, and message for each issue. |
 | `processing_events` | Zero or more rows per document. Stores timestamped stages, failures, corrections, and reprocessing requests. |
@@ -106,7 +106,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 
 ```text
 .
-├── docker-compose.yml                # Local PostgreSQL with pgvector
+├── docker-compose.yml                # Local PostgreSQL
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI entry point
@@ -117,8 +117,7 @@ The background entry point, `run_processing_job(document_id)`, creates its own s
 │   │   │   ├── processing_service.py # Background processing workflow
 │   │   │   ├── ingestion_service.py  # Selects the reader by file type
 │   │   │   ├── extraction_service.py # Anthropic prompt and regex fallback
-│   │   │   ├── validation_service.py # Invoice validation rules
-│   │   │   └── embedding_service.py  # Search vectors
+│   │   │   └── validation_service.py # Invoice validation rules
 │   │   ├── processors/               # PDF, image, and spreadsheet readers
 │   │   ├── repositories/             # DocumentRepository
 │   │   ├── models/entities.py        # SQLAlchemy tables
@@ -140,14 +139,14 @@ Install Docker with Compose for PostgreSQL, Python 3.12 and Tesseract for the ba
 
 ### Start PostgreSQL
 
-Start PostgreSQL with pgvector from the repository root. The [Compose file](docker-compose.yml) publishes port `5432` and stores database files in the `pgdata` volume.
+Start PostgreSQL from the repository root. The [Compose file](docker-compose.yml) publishes port `5432` and stores database files in the `pgdata` volume.
 
 ```bash
 docker compose up -d db
 docker compose exec -T db pg_isready -U postgres -d docintel
 ```
 
-If you already have a PostgreSQL database with pgvector, set `DATABASE_URL` to its connection URL and skip the Compose commands.
+If you already have a PostgreSQL database, set `DATABASE_URL` to its connection URL and skip the Compose commands.
 
 ### Run the backend locally
 
@@ -162,8 +161,6 @@ python -m uvicorn app.main:app --reload
 ```
 
 Open [Swagger UI](http://localhost:8000/docs) once Uvicorn starts. With this working directory, the backend saves original files in `backend/uploads/`.
-
-The first embedding operation downloads the English BGE Small v1.5 model. Later runs use the cached model. Existing databases rebuild search embeddings from stored text at startup. Allow time for that first run, especially if the database already contains many documents.
 
 ### Run the frontend locally
 
@@ -187,7 +184,6 @@ The backend reads environment variables through [`backend/app/core/config.py`](b
 | `UPLOAD_DIR` | Defaults to `./uploads`, relative to the backend's working directory. |
 | `ANTHROPIC_API_KEY` | Optional. Export it before starting the backend to enable Anthropic extraction. An empty key selects the regex fallback. |
 | `LLM_MODEL` | Overrides the Anthropic model used by the backend. |
-| `FASTEMBED_CACHE_PATH` | Sets the local model cache directory. |
 | `CORS_ORIGINS` | Defaults to `["http://localhost:5173"]`. Use a JSON array when setting it for the backend. |
 | `VITE_API_URL` | Defaults to `http://localhost:8000/api/documents`. Include `/api/documents` in the base URL. |
 
@@ -201,11 +197,9 @@ Successful responses use the Pydantic schemas declared on each route. See [Swagg
 | `POST /api/documents` | Upload files using the multipart field `files`. Returns one summary per accepted document. |
 | `GET /api/documents` | List documents. Supports `status`, `limit`, and `offset`. |
 | `GET /api/documents/{id}` | Get the status, extracted text, invoice result, validation issues, and events. |
-| `GET /api/documents/search` | Search with `q` and `mode=keyword` or `mode=semantic`. |
+| `GET /api/documents/search` | Search extracted text, filenames, invoice numbers, and supplier or customer names with `q`. Supports `limit`. |
 | `PATCH /api/documents/{id}/result` | Update invoice fields and rerun validation. |
 | `POST /api/documents/{id}/reprocess` | Queue an existing document again. Returns HTTP 409 if it is already queued or processing. |
-
-Semantic search splits extracted text into overlapping passages, combines their embeddings into one vector per document, and ranks documents by cosine distance. The endpoint returns the same document summaries as keyword search.
 
 ## Where to make changes
 
